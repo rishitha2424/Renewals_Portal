@@ -20,7 +20,7 @@ from email.mime.text import MIMEText
 from typing import Optional, List, Dict, Any, Tuple
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.config import settings, get_env_file_path
+from backend.config import settings, get_env_file_path, is_password_login_allowed_for_user
 from backend.models.user import EmailOutbox, EmailDeliveryEvent
 
 log = logging.getLogger(__name__)
@@ -690,15 +690,16 @@ class MailService:
     # =====================================================================
 
     @classmethod
-    def template_invite(cls, db: Session, user: Any, raw_token: str) -> Optional[EmailOutbox]:
-        """Queue invitation email for a user."""
+    def template_invite(cls, db: Session, user: Any, raw_token: Optional[str] = None) -> Optional[EmailOutbox]:
+        """Queue invitation email for a user (SSO-only or optional password setup)."""
         email = getattr(user, "email", None)
         if not email:
             return None
         name = getattr(user, "name", email)
-        app_base = getattr(settings, "APP_BASE_URL", "http://localhost:5173").rstrip("/")
-        invite_link = f"{app_base}/set-password/{raw_token}"
-        subj, html, text = template_invite(name, invite_link)
+        role = getattr(user, "role", None)
+        allow_pw = is_password_login_allowed_for_user(user)
+        invite_link = f"{settings.effective_app_base_url}/invite/{raw_token}" if (raw_token and allow_pw) else None
+        subj, html, text = template_invite(name, invite_link, role=role, allow_password_setup=allow_pw)
         return cls.queue_email(
             db,
             recipient_email=email,
@@ -707,6 +708,7 @@ class MailService:
             body_html=html,
             body_text=text,
             template_type="invite",
+            recipient_role=role,
             recipient_user_id=str(getattr(user, "id", "") or "") or None,
         )
 
@@ -717,8 +719,8 @@ class MailService:
         if not email:
             return None
         name = getattr(user, "name", email)
-        app_base = getattr(settings, "APP_BASE_URL", "http://localhost:5173").rstrip("/")
-        reset_link = f"{app_base}/reset-password/{raw_token}"
+        role = getattr(user, "role", None)
+        reset_link = f"{settings.effective_app_base_url}/reset-password/{raw_token}"
         subj, html, text = template_password_reset(name, reset_link)
         return cls.queue_email(
             db,
@@ -728,6 +730,7 @@ class MailService:
             body_html=html,
             body_text=text,
             template_type="reset",
+            recipient_role=role,
             recipient_user_id=str(getattr(user, "id", "") or "") or None,
         )
 
@@ -936,51 +939,115 @@ class MailService:
 # Professional Email Templates
 # =====================================================================
 
-def template_invite(user_name: str, invite_link: str) -> tuple[str, str, str]:
-    """Returns (subject, body_html, body_text) for KAM / Management invitation."""
-    subject = "Welcome to Mobileum Horizon — Set Your Password"
+def template_invite(
+    user_name: str,
+    invite_link: Optional[str] = None,
+    role: Optional[str] = None,
+    allow_password_setup: Optional[bool] = None,
+) -> tuple[str, str, str]:
+    """Returns (subject, body_html, body_text) for user access invitation."""
+    subject = "You have been given access to Mobileum Horizon"
+    safe_name = html_lib.escape((user_name or "").strip() or "there")
+    role_map = {
+        "admin": "Administrator",
+        "management": "Management",
+        "kam": "Account Owner (KAM)",
+    }
+    role_key = (role or "").strip().lower()
+    role_label = role_map.get(role_key, role.strip() if role else "")
+    role_phrase = f" ({html_lib.escape(role_label)})" if role_label else ""
+    role_plain = f" ({role_label})" if role_label else ""
+
+    portal_login_url = f"{settings.effective_app_base_url}/login"
+    sso_enabled = bool(settings.SSO_ENABLED)
+    sso_only = sso_enabled and not bool(settings.SSO_PASSWORD_LOGIN_FOR_USERS)
+    include_pw_link = bool(invite_link) and (
+        allow_password_setup if allow_password_setup is not None else not sso_only
+    )
+    expire_hours = getattr(settings, "INVITE_TOKEN_EXPIRE_HOURS", 72)
+
+    sso_instruction_html = (
+        "<p>Sign in with your Mobileum Microsoft work account using the "
+        "<strong>&ldquo;Sign in with Microsoft&rdquo;</strong> button on the portal page.</p>"
+        if sso_enabled
+        else ""
+    )
+    sso_instruction_text = (
+        'Sign in with your Mobileum Microsoft work account using the "Sign in with Microsoft" button on the portal page.\n\n'
+        if sso_enabled
+        else ""
+    )
+
+    if include_pw_link:
+        pw_block_html = (
+            f'<p style="font-size: 13px; color: #64748B; margin-top: 20px;">'
+            f'Prefer a password? <a href="{invite_link}" style="color: #00A3AD; font-weight: 600;">Set one here</a> '
+            f'(single-use link, expires in {expire_hours} hours).</p>'
+            f'<p style="font-size: 11px; color: #94A3B8; word-break: break-all;">{invite_link}</p>'
+        )
+        pw_block_text = (
+            f"\nPrefer a password? Set one here (single-use link, expires in {expire_hours} hours):\n"
+            f"{invite_link}"
+        )
+    else:
+        pw_block_html = '<p style="font-size: 13px; color: #64748B;">No separate password is needed.</p>'
+        pw_block_text = "\nNo separate password is needed."
+
     body_html = f"""
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1E293B; line-height: 1.6;">
       <div style="margin-bottom: 24px;">
-        <h2 style="color: #12284C; margin: 0 0 8px 0; font-size: 22px;">Welcome to Mobileum Horizon</h2>
+        <h2 style="color: #12284C; margin: 0 0 8px 0; font-size: 22px;">You have been given access to Mobileum Horizon</h2>
         <p style="color: #64748B; margin: 0; font-size: 14px;">Renewals Intelligence Portal</p>
       </div>
-      <p>Hello {user_name},</p>
-      <p>An account has been created for you on the Mobileum Horizon Renewals portal. To activate your account and view your opportunities, please click the button below to set your password:</p>
+      <p>Hello {safe_name},</p>
+      <p>Your account{role_phrase} has been created on Mobileum Horizon.</p>
+      {sso_instruction_html}
       <div style="margin: 28px 0;">
-        <a href="{invite_link}" style="background-color: #00A3AD; color: #FFFFFF; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">Set Your Password</a>
+        <a href="{portal_login_url}" style="background-color: #12284C; color: #FFFFFF; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">Open Mobileum Horizon</a>
       </div>
-      <p style="font-size: 13px; color: #64748B;">This link is single-use and will expire in {settings.INVITE_TOKEN_EXPIRE_HOURS} hours. If you cannot click the button, copy and paste this link into your browser:</p>
-      <p style="font-size: 12px; color: #00A3AD; word-break: break-all;">{invite_link}</p>
+      {pw_block_html}
       <hr style="border: none; border-top: 1px solid #E2E8F0; margin: 32px 0 16px 0;" />
       <p style="font-size: 12px; color: #94A3B8;">Mobileum Renewals Intelligence · Confidential &amp; Proprietary</p>
     </div>
     """
-    body_text = f"Hello {user_name},\n\nPlease set your password for Mobileum Horizon by visiting:\n{invite_link}\n\nThis link will expire in {settings.INVITE_TOKEN_EXPIRE_HOURS} hours."
+    body_text = (
+        f"Hello {(user_name or '').strip() or 'there'},\n\n"
+        f"Your account{role_plain} has been created on Mobileum Horizon.\n\n"
+        f"{sso_instruction_text}"
+        f"Open Mobileum Horizon:\n{portal_login_url}\n"
+        f"{pw_block_text}"
+    )
     return subject, body_html, body_text
 
 
 def template_password_reset(user_name: str, reset_link: str) -> tuple[str, str, str]:
     """Returns (subject, body_html, body_text) for password reset."""
-    subject = "Mobileum Horizon — Password Reset Request"
+    subject = "Reset your Mobileum Horizon password"
+    safe_name = html_lib.escape((user_name or "").strip() or "there")
+    expire_hours = getattr(settings, "RESET_TOKEN_EXPIRE_HOURS", 24)
     body_html = f"""
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1E293B; line-height: 1.6;">
       <div style="margin-bottom: 24px;">
-        <h2 style="color: #12284C; margin: 0 0 8px 0; font-size: 22px;">Password Reset Request</h2>
+        <h2 style="color: #12284C; margin: 0 0 8px 0; font-size: 22px;">Reset your password</h2>
         <p style="color: #64748B; margin: 0; font-size: 14px;">Mobileum Horizon Renewals</p>
       </div>
-      <p>Hello {user_name},</p>
-      <p>We received a request to reset your password. Click the button below to choose a new password:</p>
+      <p>Hello {safe_name},</p>
+      <p>We received a request to reset your Mobileum Horizon password. Click below to choose a new password:</p>
       <div style="margin: 28px 0;">
         <a href="{reset_link}" style="background-color: #12284C; color: #FFFFFF; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">Reset Password</a>
       </div>
-      <p style="font-size: 13px; color: #64748B;">This link is single-use and will expire in {settings.RESET_TOKEN_EXPIRE_HOURS} hours. If you did not request this reset, you can safely ignore this email.</p>
+      <p style="font-size: 13px; color: #64748B;">This single-use link expires in {expire_hours} hours. If you did not request a reset, you can safely ignore this email.</p>
       <p style="font-size: 12px; color: #00A3AD; word-break: break-all;">{reset_link}</p>
       <hr style="border: none; border-top: 1px solid #E2E8F0; margin: 32px 0 16px 0;" />
       <p style="font-size: 12px; color: #94A3B8;">Mobileum Renewals Intelligence</p>
     </div>
     """
-    body_text = f"Hello {user_name},\n\nTo reset your Mobileum Horizon password, visit:\n{reset_link}\n\nThis link expires in {settings.RESET_TOKEN_EXPIRE_HOURS} hours."
+    body_text = (
+        f"Hello {(user_name or '').strip() or 'there'},\n\n"
+        f"We received a request to reset your Mobileum Horizon password. Choose a new password here:\n"
+        f"{reset_link}\n\n"
+        f"This single-use link expires in {expire_hours} hours. If you did not request a reset, you can safely ignore this email."
+    )
     return subject, body_html, body_text
 
 

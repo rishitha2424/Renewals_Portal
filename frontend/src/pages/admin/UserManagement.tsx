@@ -17,7 +17,8 @@ import {
   CheckCircle2,
   X,
   FileSpreadsheet,
-  Unlink
+  Unlink,
+  Send
 } from 'lucide-react'
 import { 
   getAdminUsers, 
@@ -236,13 +237,13 @@ export default function UserManagement() {
       setInviteRole('kam')
       setInviteOwnerName('')
       setInviteAliases('')
-      if (res?.invite_link) {
+      if (res?.invite_link || res?.invite_url) {
         setShowLinkModal({
           title: 'User Invitation Link Generated',
-          link: res.invite_link,
+          link: res.invite_link || res.invite_url,
         })
       } else {
-        setSuccessMsg('User successfully created and invitation prepared.')
+        setSuccessMsg('User created and Microsoft SSO invitation email queued.')
       }
     },
     onError: (err: any) => {
@@ -611,24 +612,51 @@ export default function UserManagement() {
                             <Unlink className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        <button
-                          onClick={async () => {
-                            try {
-                              const res = await getUserResetLink(u.id)
-                              setShowLinkModal({
-                                title: `Password Reset / Setup Link for ${u.name}`,
-                                link: res.reset_url || res.invite_url || '',
-                                expiresIn: res.expires_in_hours || 24,
-                              })
-                            } catch (e: any) {
-                              setErrorMsg(e.response?.data?.detail || e.message || 'Failed to get reset link.')
-                            }
-                          }}
-                          className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                          title="Generate Password Reset Link"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                        </button>
+                        {!u.is_owner && (u.status === 'invited' || !u.sso_linked) && (
+                          <button
+                            onClick={async () => {
+                              try {
+                                const res = await getUserInviteLink(u.id)
+                                const link = res.invite_link || res.invite_url
+                                if (link && !res.sso_only) {
+                                  setShowLinkModal({
+                                    title: `Invitation Link for ${u.name}`,
+                                    link,
+                                    expiresIn: res.expires_in_hours || 72,
+                                  })
+                                } else {
+                                  showToast.success(`Invitation email queued for ${u.email} (Microsoft SSO)`)
+                                }
+                              } catch (e: any) {
+                                setErrorMsg(e.response?.data?.detail || e.message || 'Failed to resend invitation.')
+                              }
+                            }}
+                            className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[#00A3AD]"
+                            title="Resend Invitation"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {(!ssoConfig?.sso_enabled || Boolean(ssoConfig.sso_password_login_for_users) || u.is_owner) && (
+                          <button
+                            onClick={async () => {
+                              try {
+                                const res = await getUserResetLink(u.id)
+                                setShowLinkModal({
+                                  title: `Password Reset / Setup Link for ${u.name}`,
+                                  link: res.reset_url || res.invite_url || '',
+                                  expiresIn: res.expires_in_hours || 24,
+                                })
+                              } catch (e: any) {
+                                setErrorMsg(e.response?.data?.detail || e.message || 'Failed to get reset link.')
+                              }
+                            }}
+                            className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            title="Generate Password Reset Link"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           onClick={() => openEditModal(u)}
                           className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"

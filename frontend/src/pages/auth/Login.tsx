@@ -159,6 +159,7 @@ export default function Login() {
   }
 
   const friendlySsoError = getSsoErrorMessage(ssoError)
+  const ssoOnlyMode = Boolean(ssoConfig?.sso_enabled && !ssoConfig?.sso_password_login_for_users)
 
   return (
     <div className="min-h-screen bg-[var(--bg-primary)] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
@@ -487,8 +488,8 @@ export default function Login() {
         </div>
       </div>
 
-      {/* Forgot Password Modal */}
-      {showForgotModal && (
+      {/* Forgot Password Modal (hidden in SSO-only mode) */}
+      {showForgotModal && !ssoOnlyMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
           <div className="w-full max-w-md bg-[var(--bg-card)] rounded-2xl p-6 border border-[var(--border)] shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-[var(--text-primary)]">

@@ -22,7 +22,7 @@ import pandas as pd
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
-from backend.config import settings
+from backend.config import settings, is_password_login_allowed_for_user
 from backend.models.opportunity import Opportunity
 from backend.models.snapshot import UploadSnapshot
 from backend.models.user import User, UserAlias, OwnerSyncAlert, UserToken
@@ -184,6 +184,7 @@ class KamSyncService:
                     updated_count += 1
             else:
                 # Create new KAM account
+                allow_pw = is_password_login_allowed_for_user(None, email)
                 user = User(
                     name=owner_name,
                     email=email,
@@ -191,13 +192,15 @@ class KamSyncService:
                     status="invited",
                     owner_name=owner_name,
                     mobileum_id=mobileum_id,
-                    must_change_password=True,
+                    must_change_password=allow_pw,
                 )
                 self.db.add(user)
                 self.db.flush()
-                # Generate invite token
-                raw_token, _ = create_user_token(self.db, user, token_type="invite")
-                # Send or queue invite email
+                # Generate optional invite token only when password setup is enabled
+                raw_token = None
+                if is_password_login_allowed_for_user(user):
+                    raw_token, _ = create_user_token(self.db, user, token_type="invite")
+                # Send or queue invitation email
                 MailService.template_invite(self.db, user, raw_token)
                 created_count += 1
 

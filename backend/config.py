@@ -22,6 +22,26 @@ def mask_identifier(val: Optional[str]) -> str:
     return "••••"
 
 
+def is_password_login_allowed_for_user(user: Optional[Any] = None, clean_email: Optional[str] = None) -> bool:
+    """Return True if password login / password setup / password reset is enabled for this user."""
+    if not settings.SSO_ENABLED:
+        return True
+    if not settings.SSO_LOCAL_LOGIN_ENABLED:
+        return False
+    if settings.SSO_PASSWORD_LOGIN_FOR_USERS:
+        return True
+
+    owner_env_email = (getattr(settings, "OWNER_EMAIL", "") or "").strip().lower()
+    email_val = (clean_email or (getattr(user, "email", "") if user else "") or "").strip().lower()
+    if email_val == "admin":
+        return True
+    if owner_env_email and email_val == owner_env_email:
+        return True
+    if user is not None and bool(getattr(user, "is_owner", False)):
+        return True
+    return False
+
+
 def get_env_file_path() -> Path:
     """Return the absolute path to the .env file."""
     candidates = [
