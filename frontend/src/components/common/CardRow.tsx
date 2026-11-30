@@ -30,6 +30,10 @@ export default function CardRow({
   const colDef = template || cols || '1fr 1fr'
   // Split on whitespace not inside parentheses to count columns accurately
   const segments = colDef.trim().split(/\s+(?![^(]*\))/)
+  // Guard against bare `max-content` tracks collapsing sibling tracks or expanding `w-full table-fixed` descendants in Chromium
+  const safeColDef = segments
+    .map((seg) => (seg === 'max-content' ? 'minmax(0, 1.35fr)' : seg))
+    .join(' ')
   const isThreeOrMore = segments.length >= 3
 
   return (
@@ -42,7 +46,7 @@ export default function CardRow({
         className
       )}
       style={{
-        ['--card-row-cols' as any]: colDef,
+        ['--card-row-cols' as any]: safeColDef,
         minHeight,
       }}
     >

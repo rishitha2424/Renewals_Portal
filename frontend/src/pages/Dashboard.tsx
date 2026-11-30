@@ -25,15 +25,12 @@ import { PageNoSnapshotState } from '@/components/ui/PageNoSnapshotState'
 import { PageErrorState } from '@/components/ui/PageErrorState'
 import DealListModal from '@/components/common/DealListModal'
 import FilterBar from '@/components/common/FilterBar'
-import { MovementsSummary } from '@/components/common/MovementsSummary'
 import SectionNav from '@/components/common/SectionNav'
 import ExcludedTypesNote from '@/components/common/ExcludedTypesNote'
 import SlippageBreakdown from '@/components/delayed/SlippageBreakdown'
 import DelayedBreakdown from '@/components/delayed/DelayedBreakdown'
 import SectionHeading from '@/components/common/SectionHeading'
 import CardRow from '@/components/common/CardRow'
-import InsightCard from '@/components/common/InsightCard'
-import { getOverviewInsights } from '@/insights/generators'
 
 // Region display order (Sections 6 & 7)
 const REGION_ORDER = [
@@ -246,8 +243,8 @@ export default function Dashboard() {
     return [
       { id: 'overview-portfolio', title: 'Portfolio' },
       { id: 'overview-focus-areas', title: 'Focus areas' },
-      { id: 'overview-movements', title: 'Movement summary' },
       { id: 'overview-regional-snapshot', title: 'Regional snapshot' },
+      { id: 'overview-movements', title: 'Lost / Removed' },
     ]
   }, [])
 
@@ -299,7 +296,7 @@ export default function Dashboard() {
   const trendFcCols = Object.keys(cats).filter(k => k !== 'total' && k !== 'All' && (cats[k]?.count > 0 || (cats[k]?.acv != null && cats[k]?.acv !== 0)))
 
   return (
-    <div className="space-y-6 pb-16 w-full">
+    <div className="space-y-5 pb-10 w-full">
       <SectionNav sections={overviewSections} />
 
       {/* ── Page header ─────────────────────────────────────────────────────── */}
@@ -823,6 +820,176 @@ export default function Dashboard() {
                 )
               })}
             </div>
+
+            {/* ── Regional ACV by Forecast Category (moved into Forecast Category section above Focus areas) ── */}
+            <div id="overview-regional-trend" className="card p-5 flex flex-col justify-between space-y-4 scroll-mt-24 border border-[var(--border)] shadow-xs mt-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div>
+                  <h2 className="font-bold text-base text-[var(--text-primary)]">Regional ACV by Forecast Category</h2>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">Value per region and forecast category mix for the selected period.</p>
+                </div>
+                {(() => {
+                  const legendCats = ['Closed', 'Commit', 'Best Case', 'Pipeline'].filter((fc) =>
+                    trendFcCols.includes(fc) || trendRows.some((r: any) => (r[fc.toLowerCase().replace(' ', '_') + '_acv'] ?? 0) > 0)
+                  )
+                  return (
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      {legendCats.map((fc) => (
+                        <div key={fc} className="flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: FORECAST_COLORS[fc] || '#64748B' }} />
+                          <span className="font-semibold text-[var(--text-secondary)]">{getForecastCategoryLabel(fc)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                })()}
+              </div>
+
+              {(() => {
+                const stackedCats = ['Closed', 'Commit', 'Best Case', 'Pipeline'].filter((fc) =>
+                  trendFcCols.includes(fc) || trendRows.some((r: any) => (r[fc.toLowerCase().replace(' ', '_') + '_acv'] ?? 0) > 0)
+                )
+                const getRowCatVal = (row: any, fc: string) => Number(row[fc.toLowerCase().replace(' ', '_') + '_acv'] ?? 0)
+                const rowTotalsForScale = trendRows.map((row: any) =>
+                  stackedCats.reduce((sum, fc) => sum + Math.max(0, getRowCatVal(row, fc)), 0)
+                )
+                const sharedMaxScale = Math.max(...rowTotalsForScale, 1)
+                const numColCount = 1 + Math.max(1, trendFcCols.length)
+                const regionColWidthPct = 26
+                const numericColWidthPct = (100 - regionColWidthPct) / numColCount
+
+                return (
+                  <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-6 items-stretch">
+                    {/* Left (~57%): Narrower tight-column table */}
+                    <div className="rounded-lg border border-[var(--border)] flex flex-col justify-between overflow-hidden h-full">
+                      <table className="data-table w-full table-fixed text-sm h-full" style={{ width: '100%' }}>
+                        <colgroup>
+                          <col style={{ width: `${regionColWidthPct}%` }} />
+                          <col style={{ width: `${numericColWidthPct.toFixed(2)}%` }} />
+                          {trendFcCols.map((fc) => (
+                            <col key={fc} style={{ width: `${numericColWidthPct.toFixed(2)}%` }} />
+                          ))}
+                        </colgroup>
+                        <thead className="bg-[var(--bg-secondary)]">
+                          <tr>
+                            <th className="text-left px-3 py-2.5 font-bold text-[var(--text-muted)]">Region</th>
+                            <th className="text-center px-2 py-2.5 font-bold text-teal-700 dark:text-teal-400">Total ACV</th>
+                            {trendFcCols.map((fc) => (
+                              <th key={fc} className="text-center px-2 py-2.5 font-bold" style={{ color: FORECAST_COLORS[fc] }}>
+                                {fc === 'Blank' ? 'Deleted / lost' : getForecastCategoryLabel(fc)}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-subtle)]">
+                          {trendRows.map((row: any) => (
+                            <tr key={row.region} className="hover:bg-[var(--bg-secondary)] transition-colors">
+                              <td className="px-3 py-2.5 text-left font-semibold cursor-pointer hover:underline truncate" title={row.region} onClick={() => openDealsQuery(`${row.region} Deals (${acvM(row.total_acv)})`, { region: row.region }, { sub_region: row.region })}>{row.region}</td>
+                              <td className="px-2 py-2.5 text-center font-mono font-bold cursor-pointer hover:underline text-teal-700 dark:text-teal-400" onClick={() => openDealsQuery(`${row.region} Total (${acvM(row.total_acv)})`, { region: row.region }, { sub_region: row.region })}>{acvM(row.total_acv)}</td>
+                              {trendFcCols.map((fc) => {
+                                const k = fc.toLowerCase().replace(' ', '_') + '_acv'
+                                const val = row[k] ?? 0
+                                return (
+                                  <td
+                                    key={fc}
+                                    className="px-2 py-2.5 text-center font-mono font-semibold cursor-pointer hover:underline"
+                                    style={{ color: FORECAST_COLORS[fc] }}
+                                    onClick={() => openDealsQuery(`${row.region} · ${fc === 'Blank' ? 'Deleted / lost' : getForecastCategoryLabel(fc)} (${acvM(val)})`, { region: row.region, category: fc }, { sub_region: row.region, forecast_category: fc })}
+                                  >
+                                    {acvM(val)}
+                                  </td>
+                                )
+                              })}
+                            </tr>
+                          ))}
+                          <tr className="bg-[var(--bg-secondary)] font-bold border-t-2 border-[var(--border)] total-row">
+                            <td className="px-3 py-2.5 text-left">Total</td>
+                            <td className="px-2 py-2.5 text-center font-mono font-bold cursor-pointer hover:underline text-teal-700 dark:text-teal-400" onClick={() => openDealsQuery(`Total Renewal ACV (${acvM(regTotals.total_acv)})`, {})}>{acvM(regTotals.total_acv)}</td>
+                            {trendFcCols.map((fc) => {
+                              const k = fc.toLowerCase().replace(' ', '_') + '_acv'
+                              const val = regTotals[k] ?? 0
+                              return (
+                                <td
+                                  key={fc}
+                                  className="px-2 py-2.5 text-center font-mono font-bold cursor-pointer hover:underline"
+                                  style={{ color: FORECAST_COLORS[fc] }}
+                                  onClick={() => openDealsQuery(`Total · ${fc === 'Blank' ? 'Deleted / lost' : getForecastCategoryLabel(fc)} (${acvM(val)})`, { category: fc }, { forecast_category: fc })}
+                                >
+                                  {acvM(val)}
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Right (~43%): Stacked Horizontal Bars matching region order & shared scale */}
+                    <div
+                      id="overview-regional-stacked-bars"
+                      className="flex flex-col justify-between h-full xl:pl-6 xl:border-l xl:border-[var(--border-subtle)]"
+                    >
+                      <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] pb-2 mb-1 border-b border-[var(--border-subtle)] shrink-0">
+                        <span>Forecast Mix by Region</span>
+                        <span>Scale max {acvM(sharedMaxScale)}</span>
+                      </div>
+                      <div className="flex-1 flex flex-col justify-evenly gap-2.5 py-1">
+                        {trendRows.map((row: any) => {
+                          const rowCatTotal = stackedCats.reduce((sum, fc) => sum + Math.max(0, getRowCatVal(row, fc)), 0)
+                          return (
+                            <div
+                              key={row.region}
+                              data-region={row.region}
+                              data-total-acv={rowCatTotal}
+                              className="grid grid-cols-[minmax(108px,140px)_1fr_auto] items-center gap-2.5"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openDealsQuery(`${row.region} Deals (${acvM(row.total_acv)})`, { region: row.region }, { sub_region: row.region })}
+                                className="text-left text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate hover:underline cursor-pointer"
+                                title={row.region}
+                              >
+                                {row.region}
+                              </button>
+
+                              <div className="h-7 w-full flex items-center rounded-md overflow-hidden bg-slate-100/80 dark:bg-slate-800/60">
+                                {stackedCats.map((fc) => {
+                                  const segVal = Math.max(0, getRowCatVal(row, fc))
+                                  if (segVal <= 0) return null
+                                  const segWidthPct = (segVal / sharedMaxScale) * 100
+                                  const showLabel = segWidthPct >= 14
+                                  return (
+                                    <button
+                                      key={fc}
+                                      type="button"
+                                      data-fc={fc}
+                                      data-acv={segVal}
+                                      onClick={() => openDealsQuery(`${row.region} · ${getForecastCategoryLabel(fc)} (${acvM(segVal)})`, { region: row.region, category: fc }, { sub_region: row.region, forecast_category: fc })}
+                                      style={{
+                                        width: `${segWidthPct}%`,
+                                        backgroundColor: FORECAST_COLORS[fc] || '#64748B',
+                                      }}
+                                      title={`${row.region} · ${getForecastCategoryLabel(fc)}: ${acvM(segVal)}`}
+                                      className="h-full flex items-center justify-center text-white text-xs font-bold px-1 truncate hover:brightness-110 transition-all cursor-pointer border-r border-white/25 last:border-r-0"
+                                    >
+                                      {showLabel ? acvM(segVal) : null}
+                                    </button>
+                                  )
+                                })}
+                              </div>
+
+                              <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)] tabular-nums text-right w-16 shrink-0">
+                                {acvM(rowCatTotal)}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+            </div>
           </div>
         )
       })()}
@@ -1152,105 +1319,138 @@ export default function Dashboard() {
                 onClose={() => setShowSlippageDetails(false)}
               />
             )}
-
-            {/* Actionable exceptions list */}
-            {summary?.needs_attention?.items?.length > 0 && (
-              <div className="card p-5 border border-amber-500/30 bg-gradient-to-br from-[var(--bg-card)] via-[var(--bg-secondary)]/30 to-[var(--bg-card)] shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[var(--text-primary)] tracking-tight">
-                      Actionable Exceptions
-                    </h3>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Key deals for {summary.data_slice || 'selected period'} · Click any line to inspect deals
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 font-mono">
-                    {summary.needs_attention.items.length} {summary.needs_attention.items.length === 1 ? 'item' : 'items'}
-                  </span>
-                </div>
-
-                <div className="divide-y divide-[var(--border-subtle)]">
-                  {summary.needs_attention.items.map((item: any, idx: number) => {
-                    const isSingleDeal = item.category_key === 'biggest_drop'
-
-                    let headline = ''
-                    if (item.category_key === 'overdue') {
-                      headline = `${item.category_count} Past close date deals · ${acvM(item.category_acv)}`
-                    } else if (item.category_key === 'commit_not_approved') {
-                      headline = `${item.category_count} Commit deals still to be approved · ${acvM(item.category_acv)}`
-                    } else if (item.category_key === 'closing_14d_unapproved') {
-                      headline = `${item.category_count} ${item.category_label || 'Deals closing without approval'} · ${acvM(item.category_acv)}`
-                    } else if (item.category_key === 'biggest_drop') {
-                      headline = `Biggest drop vs yesterday · -${acvM(item.acv)}`
-                    } else {
-                      headline = `${item.category_count} ${item.category_label} · ${acvM(item.category_acv)}`
-                    }
-
-                    const exampleText = isSingleDeal
-                      ? `${item.opportunity_name}${item.account_name ? ` (${item.account_name})` : ''} · ${item.detail}`
-                      : `Largest: ${item.opportunity_name}${item.account_name ? ` (${item.account_name})` : ''} · ${acvM(item.acv)}${item.badge ? ` · ${item.badge}` : ''}`
-
-                    const rightVal = isSingleDeal ? `-${acvM(item.acv)}` : acvM(item.category_acv)
-                    const rightCount = isSingleDeal ? '1 deal' : `${formatNumber(item.category_count)} deals`
-
-                    return (
-                      <div
-                        key={`${item.category_key}-${item.opportunity_id_18}-${idx}`}
-                        className="py-2.5 px-3 rounded-lg hover:bg-[var(--bg-secondary)]/80 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
-                        onClick={() => {
-                          const drawerTitle = isSingleDeal
-                            ? `Biggest Drop: ${item.opportunity_name} (-${acvM(item.acv)})`
-                            : `${headline.split('·')[0].trim()} (${formatNumber(item.category_count)} deals · ${acvM(item.category_acv)})`
-
-                          openDealsQuery(
-                            drawerTitle,
-                            {
-                              kind: item.kind,
-                              deal_ids: isSingleDeal ? item.opportunity_id_18 : (item.deal_ids && item.deal_ids.length > 0 ? item.deal_ids.join(',') : undefined),
-                            }
-                          )
-                        }}
-                        title="Click to view matching deals drawer"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-[var(--text-primary)] group-hover:text-[var(--brand-teal)] transition-colors">
-                            {headline}
-                          </div>
-                          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
-                            {exampleText}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-4 self-end sm:self-auto flex-shrink-0">
-                          <div className="text-right font-mono">
-                            <div className="text-xs font-black text-[var(--text-primary)] tabular-nums group-hover:underline">
-                              {rightVal}
-                            </div>
-                            <div className="text-[10px] text-[var(--text-muted)] font-medium">
-                              {rightCount}
-                            </div>
-                          </div>
-                          <ChevronRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] group-hover:translate-x-0.5 transition-all" />
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
           </section>
         )
       })()}
 
-      {/* ── BLOCK 3: Movement summary ─────────────────────────────────────────── */}
-      <section id="overview-movements" className="space-y-4 scroll-mt-24">
+      {/* ── SECTION: Regional snapshot (Approval Status by Region) ──────── */}
+      <section id="overview-regional-snapshot" className="scroll-mt-24 space-y-4">
         <SectionHeading
-          title="Movement summary"
-          subtitle="Deal movements, category changes, and lost deals"
+          title="Regional snapshot"
+          subtitle={`Approval status across regions for ${summary?.data_slice || 'selected period'}`}
+          action={
+            regional?.total_acv_check_passes != null && (
+              <div
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border ${
+                  regional.total_acv_check_passes
+                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20'
+                    : 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20'
+                }`}
+                title={
+                  regional.total_acv_check_passes
+                    ? `Regional trend total matches overview renewal ACV (${acvM(regTotals.total_acv)})`
+                    : `Regional trend total differs from overview renewal ACV — check for unmapped regions`
+                }
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{regional.total_acv_check_passes ? 'Totals match Overview' : 'Totals differ from Overview'}</span>
+              </div>
+            )
+          }
         />
 
-        {/* Lost / Removed compact tile */}
+        {/* ── Approval Status by Region (every figure in its own column, no brackets) ── */}
+        <div id="overview-proposal-confirmation" className="card p-5 flex flex-col justify-between space-y-3 scroll-mt-24 border border-[var(--border)] shadow-xs">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-bold text-base text-[var(--text-primary)]">Approval Status by Region</h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">Deal counts and ACV by approval status across territories.</p>
+            </div>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] overflow-hidden">
+            <table className="data-table w-full table-fixed text-sm" style={{ width: '100%' }}>
+              <colgroup>
+                <col style={{ width: '18%' }} />
+                <col style={{ width: '9.5%' }} />
+                <col style={{ width: '10.5%' }} />
+                <col style={{ width: '10.5%' }} />
+                <col style={{ width: '10.5%' }} />
+                <col style={{ width: '10.5%' }} />
+                <col style={{ width: '10.5%' }} />
+                <col style={{ width: '10.5%' }} />
+                <col style={{ width: '9.5%' }} />
+              </colgroup>
+              <thead className="bg-[var(--bg-secondary)]">
+                <tr>
+                  <th className="text-left px-3 py-2.5 font-bold text-[var(--text-muted)]">Region</th>
+                  <th className="text-center px-2 py-2.5 font-bold !text-[#12284C] dark:!text-[#38bdf8]">Total deals</th>
+                  <th className="text-center px-2 py-2.5 font-bold !text-emerald-600 dark:!text-emerald-400">Approved (deals)</th>
+                  <th className="text-center px-2 py-2.5 font-bold !text-emerald-600 dark:!text-emerald-400">Approved ACV</th>
+                  <th className="text-center px-2 py-2.5 font-bold !text-amber-600 dark:!text-amber-400">Pending (deals)</th>
+                  <th className="text-center px-2 py-2.5 font-bold !text-amber-600 dark:!text-amber-400">Pending ACV</th>
+                  <th className="text-center px-2 py-2.5 font-bold !text-slate-600 dark:!text-slate-400">Not submitted (deals)</th>
+                  <th className="text-center px-2 py-2.5 font-bold !text-slate-600 dark:!text-slate-400">Not submitted ACV</th>
+                  <th className="text-center px-2 py-2.5 font-bold text-teal-700 dark:text-teal-400">Total ACV</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {propRows.map((row: any) => {
+                  const rowTotalDeals = (row.approved_count ?? 0) + (row.pending_count ?? 0) + (row.blank_count ?? 0)
+                  return (
+                    <tr key={row.region} className="hover:bg-[var(--bg-secondary)] transition-colors">
+                      <td className="px-3 py-2.5 text-left font-semibold cursor-pointer hover:underline truncate" title={row.region} onClick={() => openDealsQuery(`${row.region} Deals`, { region: row.region }, { sub_region: row.region })}>{row.region}</td>
+                      <td className="px-2 py-2.5 text-center font-mono font-bold cursor-pointer hover:underline !text-[#12284C] dark:!text-[#38bdf8]" onClick={() => openDealsQuery(`${row.region} · All Approvals`, { region: row.region }, { sub_region: row.region })}>
+                        {rowTotalDeals}
+                      </td>
+                      <td className="px-2 py-2.5 text-center font-mono !text-emerald-600 dark:!text-emerald-400 font-bold cursor-pointer hover:underline" onClick={() => openDealsQuery(`${row.region} · Approved Deals`, { region: row.region, approval_status: 'Approved' }, { sub_region: row.region, approval_status: 'Approved' })}>
+                        {row.approved_count ?? 0}
+                      </td>
+                      <td className="px-2 py-2.5 text-center font-mono !text-emerald-600 dark:!text-emerald-400 font-semibold cursor-pointer hover:underline" onClick={() => openDealsQuery(`${row.region} · Approved Deals`, { region: row.region, approval_status: 'Approved' }, { sub_region: row.region, approval_status: 'Approved' })}>
+                        {acvM(row.approved_acv ?? 0)}
+                      </td>
+                      <td className="px-2 py-2.5 text-center font-mono !text-amber-600 dark:!text-amber-400 font-bold cursor-pointer hover:underline" onClick={() => openDealsQuery(`${row.region} · Pending Approval Deals`, { region: row.region, approval_status: 'Pending Approval' }, { sub_region: row.region, approval_status: 'Pending Approval' })}>
+                        {row.pending_count ?? 0}
+                      </td>
+                      <td className="px-2 py-2.5 text-center font-mono !text-amber-600 dark:!text-amber-400 font-semibold cursor-pointer hover:underline" onClick={() => openDealsQuery(`${row.region} · Pending Approval Deals`, { region: row.region, approval_status: 'Pending Approval' }, { sub_region: row.region, approval_status: 'Pending Approval' })}>
+                        {acvM(row.pending_acv ?? 0)}
+                      </td>
+                      <td className="px-2 py-2.5 text-center font-mono !text-slate-600 dark:!text-slate-400 font-bold cursor-pointer hover:underline" onClick={() => openDealsQuery(`${row.region} · Not submitted`, { region: row.region, approval_status: 'Blank' }, { sub_region: row.region, approval_status: 'Blank' })}>
+                        {row.blank_count ?? 0}
+                      </td>
+                      <td className="px-2 py-2.5 text-center font-mono !text-slate-600 dark:!text-slate-400 font-semibold cursor-pointer hover:underline" onClick={() => openDealsQuery(`${row.region} · Not submitted`, { region: row.region, approval_status: 'Blank' }, { sub_region: row.region, approval_status: 'Blank' })}>
+                        {acvM(row.blank_acv ?? 0)}
+                      </td>
+                      <td className="px-2 py-2.5 text-center font-mono font-bold text-teal-700 dark:text-teal-400 cursor-pointer hover:underline" onClick={() => openDealsQuery(`${row.region} Deals (${acvM(row.total_acv)})`, { region: row.region }, { sub_region: row.region })}>
+                        {acvM(row.total_acv)}
+                      </td>
+                    </tr>
+                  )
+                })}
+                <tr className="bg-[var(--bg-secondary)] font-bold border-t-2 border-[var(--border)] total-row">
+                  <td className="px-3 py-2.5 text-left">Total</td>
+                  <td className="px-2 py-2.5 text-center font-mono font-bold cursor-pointer hover:underline !text-[#12284C] dark:!text-[#38bdf8]" onClick={() => openDealsQuery(`Total Opportunity Approvals (${(propTotals.approved_count ?? 0) + (propTotals.pending_count ?? 0) + (propTotals.blank_count ?? 0)} deals)`, {})}>
+                    {(propTotals.approved_count ?? 0) + (propTotals.pending_count ?? 0) + (propTotals.blank_count ?? 0)}
+                  </td>
+                  <td className="px-2 py-2.5 text-center font-mono !text-emerald-600 dark:!text-emerald-400 font-bold cursor-pointer hover:underline" onClick={() => openDealsQuery(`All Approved Deals (${propTotals.approved_count ?? 0} deals)`, { approval_status: 'Approved' }, { approval_status: 'Approved' })}>
+                    {propTotals.approved_count ?? 0}
+                  </td>
+                  <td className="px-2 py-2.5 text-center font-mono !text-emerald-600 dark:!text-emerald-400 font-bold cursor-pointer hover:underline" onClick={() => openDealsQuery(`All Approved Deals (${propTotals.approved_count ?? 0} deals)`, { approval_status: 'Approved' }, { approval_status: 'Approved' })}>
+                    {acvM(propTotals.approved_acv ?? 0)}
+                  </td>
+                  <td className="px-2 py-2.5 text-center font-mono !text-amber-600 dark:!text-amber-400 font-bold cursor-pointer hover:underline" onClick={() => openDealsQuery(`All Pending Approval Deals (${propTotals.pending_count ?? 0} deals)`, { approval_status: 'Pending Approval' }, { approval_status: 'Pending Approval' })}>
+                    {propTotals.pending_count ?? 0}
+                  </td>
+                  <td className="px-2 py-2.5 text-center font-mono !text-amber-600 dark:!text-amber-400 font-bold cursor-pointer hover:underline" onClick={() => openDealsQuery(`All Pending Approval Deals (${propTotals.pending_count ?? 0} deals)`, { approval_status: 'Pending Approval' }, { approval_status: 'Pending Approval' })}>
+                    {acvM(propTotals.pending_acv ?? 0)}
+                  </td>
+                  <td className="px-2 py-2.5 text-center font-mono !text-slate-600 dark:!text-slate-400 font-bold cursor-pointer hover:underline" onClick={() => openDealsQuery(`All Not submitted Deals (${propTotals.blank_count ?? 0} deals)`, { approval_status: 'Blank' }, { approval_status: 'Blank' })}>
+                    {propTotals.blank_count ?? 0}
+                  </td>
+                  <td className="px-2 py-2.5 text-center font-mono !text-slate-600 dark:!text-slate-400 font-bold cursor-pointer hover:underline" onClick={() => openDealsQuery(`All Not submitted Deals (${propTotals.blank_count ?? 0} deals)`, { approval_status: 'Blank' }, { approval_status: 'Blank' })}>
+                    {acvM(propTotals.blank_acv ?? 0)}
+                  </td>
+                  <td className="px-2 py-2.5 text-center font-mono font-bold text-teal-700 dark:text-teal-400 cursor-pointer hover:underline" onClick={() => openDealsQuery(`Total Renewal ACV (${acvM(propTotals.total_acv)})`, {})}>
+                    {acvM(propTotals.total_acv)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* ── BLOCK AT VERY END: Compact Lost / Removed strip ───────────────────── */}
+      <section id="overview-movements" className="scroll-mt-24">
         {(() => {
           const lostData = summary?.lost_card || summary?.lost || summary?.slippage?.categories?.lost
           const cnt = lostData?.count ?? 0
@@ -1274,7 +1474,7 @@ export default function Dashboard() {
           const yDateStr = yDate ? formatDate(yDate) : 'yesterday'
           const lwDateStr = lwDate ? formatDate(lwDate) : 'last week'
 
-          const renderSubBox = (
+          const renderCompactDelta = (
             label: string,
             delta: { count: number; acv: number } | null | undefined,
             dateLabel: string,
@@ -1283,225 +1483,68 @@ export default function Dashboard() {
           ) => {
             if (delta === null || delta === undefined || isNA) {
               return (
-                <div className="p-2.5 rounded-xl bg-slate-500/5 border border-slate-500/10 cursor-not-allowed opacity-60">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</div>
-                  <div className="font-bold text-sm text-[var(--text-muted)] tabular-nums">n/a</div>
-                  <div className="text-xs font-medium text-[var(--text-muted)]">n/a</div>
+                <div className="px-3 py-1.5 rounded-lg bg-slate-500/5 border border-slate-500/10 cursor-not-allowed opacity-60 flex items-center gap-2 text-xs">
+                  <span className="font-semibold text-[var(--text-muted)]">{label}:</span>
+                  <span className="font-bold text-[var(--text-muted)] tabular-nums">n/a</span>
                 </div>
               )
             }
             const hasDelta = Math.abs(delta.count || 0) > 0 || Math.abs(delta.acv || 0) > 0
             return (
-              <div
-                className={`p-2.5 rounded-xl border transition-all ${hasDelta ? 'bg-slate-500/10 border-slate-500/20 text-slate-600 dark:text-slate-400 cursor-pointer hover:border-slate-500/50' : 'bg-slate-500/5 border-slate-500/10 cursor-not-allowed opacity-60'}`}
+              <button
+                type="button"
+                disabled={!hasDelta}
                 onClick={() => hasDelta && onBoxClick()}
                 title={hasDelta ? `Click to view deals changed (${drawerTitle})` : `No deals changed ${dateLabel}`}
+                className={`px-3 py-1.5 rounded-lg border text-xs flex items-center gap-2 transition-all ${
+                  hasDelta
+                    ? 'bg-slate-500/10 border-slate-500/20 text-slate-700 dark:text-slate-300 cursor-pointer hover:border-slate-500/50'
+                    : 'bg-slate-500/5 border-slate-500/10 text-[var(--text-muted)] cursor-not-allowed opacity-60'
+                }`}
               >
-                <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</div>
-                <div className="font-bold text-sm sm:text-base tabular-nums">{acvM(delta.acv || 0)}</div>
-                <div className="text-xs font-medium text-[var(--text-muted)] tabular-nums">{delta.count || 0} deals</div>
-              </div>
+                <span className="font-semibold text-[var(--text-muted)]">{label}</span>
+                <span className="font-bold tabular-nums">{acvM(delta.acv || 0)}</span>
+                <span className="font-medium text-[var(--text-muted)] tabular-nums">({delta.count || 0})</span>
+              </button>
             )
           }
 
           return (
-            <div className="card p-5" style={{ borderLeft: '4px solid #64748B' }}>
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="w-2.5 h-2.5 rounded-full bg-slate-500" />
-                    <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                      Lost / Removed
-                    </h3>
-                  </div>
-                  <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-xl">
-                    Deals deleted or lost since the baseline period (kept separate outside Delayed and Slippage to 2027 totals).
-                  </p>
+            <div className="card px-4 py-3" style={{ borderLeft: '4px solid #64748B' }}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-slate-500 shrink-0" />
+                  <h3 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-wider">
+                    Lost / Removed
+                  </h3>
+                  <span className="text-xs text-[var(--text-muted)] hidden md:inline">
+                    Deleted or lost since baseline (outside Delayed & Slippage)
+                  </span>
                 </div>
 
-                <div className="flex items-center gap-4">
-                  <div
-                    className={hasDeals && !isNA ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'}
+                <div className="flex flex-wrap items-center gap-3 ml-auto">
+                  <button
+                    type="button"
+                    disabled={!hasDeals || isNA}
                     onClick={() => hasDeals && !isNA && openDealsQuery(mainTitle, { kind: 'lost', compare: 'period_start' })}
                     title={hasDeals ? 'Click to view lost/removed deals' : '0 deals'}
+                    className={`inline-flex items-baseline gap-2 ${hasDeals && !isNA ? 'cursor-pointer hover:underline' : 'cursor-not-allowed opacity-75'}`}
                   >
-                    <div className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
-                      Deals Removed
-                    </div>
-                    <div className="flex items-baseline gap-2">
-                      <span className={`text-2xl font-black text-[var(--text-primary)] tabular-nums ${hasDeals && !isNA ? 'hover:underline' : ''}`}>
-                        {isNA ? 'n/a' : acvM(acvVal)}
-                      </span>
-                      <Pill color="slate">{isNA ? 'n/a' : `${cnt} deals`}</Pill>
-                    </div>
-                  </div>
+                    <span className="text-lg font-extrabold text-[var(--text-primary)] tabular-nums">
+                      {isNA ? 'n/a' : acvM(acvVal)}
+                    </span>
+                    <Pill color="slate">{isNA ? 'n/a' : `${cnt} ${cnt === 1 ? 'deal' : 'deals'}`}</Pill>
+                  </button>
 
-                  <div className="flex items-center gap-2">
-                    {renderSubBox('vs yesterday', yDelta, yDateStr, () => openDealsQuery(yTitle, { kind: 'lost', compare: 'yesterday' }), yTitle)}
-                    {renderSubBox('vs last week', lwDelta, lwDateStr, () => openDealsQuery(lwTitle, { kind: 'lost', compare: 'last_week' }), lwTitle)}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {renderCompactDelta('vs yday', yDelta, yDateStr, () => openDealsQuery(yTitle, { kind: 'lost', compare: 'yesterday' }), yTitle)}
+                    {renderCompactDelta('vs 7d', lwDelta, lwDateStr, () => openDealsQuery(lwTitle, { kind: 'lost', compare: 'last_week' }), lwTitle)}
                   </div>
                 </div>
               </div>
             </div>
           )
         })()}
-
-        {/* Movements & changes */}
-        <div className="card p-6 scroll-mt-24">
-          <MovementsSummary
-            movements={movements}
-            compareMode={movCompare}
-            onCompareChange={setMovCompare}
-            onSelectDeals={(title, deals) => setModal({ title, deals })}
-          />
-        </div>
-      </section>
-
-      {/* ── SECTION: Regional snapshot (always visible side-by-side) ──────── */}
-      <section id="overview-regional-snapshot" className="scroll-mt-24 space-y-4">
-        <SectionHeading
-          title="Regional snapshot"
-          subtitle={`Approval status and ACV by forecast category across regions for ${summary?.data_slice || 'selected period'}`}
-          action={
-            regional?.total_acv_check_passes != null && (
-              <div
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border ${
-                  regional.total_acv_check_passes
-                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20'
-                    : 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20'
-                }`}
-                title={
-                  regional.total_acv_check_passes
-                    ? `Regional trend total matches overview renewal ACV (${acvM(regTotals.total_acv)})`
-                    : `Regional trend total differs from overview renewal ACV — check for unmapped regions`
-                }
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{regional.total_acv_check_passes ? 'Totals match Overview' : 'Totals differ from Overview'}</span>
-              </div>
-            )
-          }
-        />
-
-        <CardRow cols="max-content max-content minmax(0, 1fr)" gap="gap-5">
-          {/* ── Approval Status by Region ───────────────────────────────── */}
-          <div id="overview-proposal-confirmation" className="card p-5 flex flex-col justify-between space-y-3 scroll-mt-24 h-full border border-[var(--border)] shadow-xs">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="font-bold text-sm text-[var(--text-primary)]">Approval Status by Region</h2>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">Approved, waiting for approval, and unsubmitted deals.</p>
-                </div>
-              </div>
-              <div className="overflow-x-auto rounded-lg border border-[var(--border)] flex-1 table-compact-container">
-                <table className="data-table w-full text-xs">
-                  <thead className="bg-[var(--bg-secondary)]">
-                    <tr>
-                      <th className="text-left px-3 py-2 font-semibold text-[var(--text-muted)] col-main">Region</th>
-                      <th className="text-right px-3 py-2 font-bold !text-[#12284C] dark:!text-[#38bdf8] col-num">Total deals</th>
-                      <th className="text-right px-3 py-2 font-bold !text-emerald-600 dark:!text-emerald-400 col-num">Approved</th>
-                      <th className="text-right px-3 py-2 font-bold !text-amber-600 dark:!text-amber-400 col-num">Pending</th>
-                      <th className="text-right px-3 py-2 font-bold !text-slate-600 dark:!text-slate-400 col-num">Not submitted</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {propRows.map((row: any) => (
-                      <tr key={row.region} className="hover:bg-[var(--bg-secondary)] transition-colors">
-                        <td className="px-3 py-2 font-medium cursor-pointer hover:underline col-main" onClick={() => openDealsQuery(`${row.region} Deals`, { region: row.region }, { sub_region: row.region })}>{row.region}</td>
-                        <td className="px-3 py-2 text-right font-mono font-bold cursor-pointer hover:underline !text-[#12284C] dark:!text-[#38bdf8] col-num" onClick={() => openDealsQuery(`${row.region} · All Approvals`, { region: row.region }, { sub_region: row.region })}>
-                          {(row.approved_count ?? 0) + (row.pending_count ?? 0) + (row.blank_count ?? 0)}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono !text-emerald-600 dark:!text-emerald-400 font-bold cursor-pointer hover:underline col-num" onClick={() => openDealsQuery(`${row.region} · Approved Deals`, { region: row.region, approval_status: 'Approved' }, { sub_region: row.region, approval_status: 'Approved' })}>{row.approved_count ?? 0}</td>
-                        <td className="px-3 py-2 text-right font-mono !text-amber-600 dark:!text-amber-400 font-bold cursor-pointer hover:underline col-num" onClick={() => openDealsQuery(`${row.region} · Pending Approval Deals`, { region: row.region, approval_status: 'Pending Approval' }, { sub_region: row.region, approval_status: 'Pending Approval' })}>{row.pending_count ?? 0}</td>
-                        <td className="px-3 py-2 text-right font-mono !text-slate-600 dark:!text-slate-400 font-semibold cursor-pointer hover:underline col-num" onClick={() => openDealsQuery(`${row.region} · Not submitted`, { region: row.region, approval_status: 'Blank' }, { sub_region: row.region, approval_status: 'Blank' })}>{row.blank_count ?? 0}</td>
-                      </tr>
-                    ))}
-                    <tr className="bg-[var(--bg-secondary)] font-bold border-t-2 border-[var(--border)] total-row">
-                      <td className="px-3 py-2 col-main">Total</td>
-                      <td className="px-3 py-2 text-right font-mono font-bold cursor-pointer hover:underline !text-[#12284C] dark:!text-[#38bdf8] col-num" onClick={() => openDealsQuery(`Total Opportunity Approvals (${(propTotals.approved_count ?? 0) + (propTotals.pending_count ?? 0) + (propTotals.blank_count ?? 0)} deals)`, {})}>
-                        {(propTotals.approved_count ?? 0) + (propTotals.pending_count ?? 0) + (propTotals.blank_count ?? 0)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono !text-emerald-600 dark:!text-emerald-400 font-bold cursor-pointer hover:underline col-num" onClick={() => openDealsQuery(`All Approved Deals (${propTotals.approved_count ?? 0} deals)`, { approval_status: 'Approved' }, { approval_status: 'Approved' })}>{propTotals.approved_count ?? 0}</td>
-                      <td className="px-3 py-2 text-right font-mono !text-amber-600 dark:!text-amber-400 font-bold cursor-pointer hover:underline col-num" onClick={() => openDealsQuery(`All Pending Approval Deals (${propTotals.pending_count ?? 0} deals)`, { approval_status: 'Pending Approval' }, { approval_status: 'Pending Approval' })}>{propTotals.pending_count ?? 0}</td>
-                      <td className="px-3 py-2 text-right font-mono !text-slate-600 dark:!text-slate-400 font-semibold cursor-pointer hover:underline col-num" onClick={() => openDealsQuery(`All Not submitted Deals (${propTotals.blank_count ?? 0} deals)`, { approval_status: 'Blank' }, { approval_status: 'Blank' })}>{propTotals.blank_count ?? 0}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* ── Regional ACV by Forecast Category ───────────────────────────────────────── */}
-            <div id="overview-regional-trend" className="card p-5 flex flex-col justify-between space-y-3 scroll-mt-24 h-full border border-[var(--border)] shadow-xs">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="font-bold text-sm text-[var(--text-primary)]">Regional ACV by Forecast Category</h2>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">Value per region for the selected period.</p>
-                </div>
-              </div>
-              <div className="overflow-x-auto rounded-lg border border-[var(--border)] flex-1 table-compact-container">
-                <table className="data-table w-full text-xs">
-                  <thead className="bg-[var(--bg-secondary)]">
-                    <tr>
-                      <th className="text-left px-3 py-2 font-semibold text-[var(--text-muted)] col-main">Region</th>
-                      <th className="text-right px-3 py-2 font-bold text-teal-700 dark:text-teal-400 col-num">Total ACV</th>
-                      {trendFcCols.map(fc => (
-                        <th key={fc} className="text-right px-3 py-2 font-bold col-num" style={{ color: FORECAST_COLORS[fc] }}>
-                          {fc === 'Blank' ? 'Deleted / lost' : getForecastCategoryLabel(fc)}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {trendRows.map((row: any) => (
-                      <tr key={row.region} className="hover:bg-[var(--bg-secondary)] transition-colors">
-                        <td className="px-3 py-2 font-medium cursor-pointer hover:underline col-main" onClick={() => openDealsQuery(`${row.region} Deals (${acvM(row.total_acv)})`, { region: row.region }, { sub_region: row.region })}>{row.region}</td>
-                        <td className="px-3 py-2 text-right font-mono font-bold cursor-pointer hover:underline text-teal-700 dark:text-teal-400 col-num" onClick={() => openDealsQuery(`${row.region} Total (${acvM(row.total_acv)})`, { region: row.region }, { sub_region: row.region })}>{acvM(row.total_acv)}</td>
-                        {trendFcCols.map(fc => {
-                          const k = fc.toLowerCase().replace(' ', '_') + '_acv'
-                          const val = row[k] ?? 0
-                          return (
-                            <td
-                              key={fc}
-                              className="px-3 py-2 text-right font-mono font-semibold cursor-pointer hover:underline col-num"
-                              style={{ color: FORECAST_COLORS[fc] }}
-                              onClick={() => openDealsQuery(`${row.region} · ${fc === 'Blank' ? 'Deleted / lost' : getForecastCategoryLabel(fc)} (${acvM(val)})`, { region: row.region, category: fc }, { sub_region: row.region, forecast_category: fc })}
-                            >
-                              {acvM(val)}
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    ))}
-                    <tr className="bg-[var(--bg-secondary)] font-bold border-t-2 border-[var(--border)] total-row">
-                      <td className="px-3 py-2 col-main">Total</td>
-                      <td className="px-3 py-2 text-right font-mono font-bold cursor-pointer hover:underline text-teal-700 dark:text-teal-400 col-num" onClick={() => openDealsQuery(`Total Renewal ACV (${acvM(regTotals.total_acv)})`, {})}>{acvM(regTotals.total_acv)}</td>
-                      {trendFcCols.map(fc => {
-                        const k = fc.toLowerCase().replace(' ', '_') + '_acv'
-                        const val = regTotals[k] ?? 0
-                        return (
-                          <td
-                            key={fc}
-                            className="px-3 py-2 text-right font-mono font-bold cursor-pointer hover:underline col-num"
-                            style={{ color: FORECAST_COLORS[fc] }}
-                            onClick={() => openDealsQuery(`Total · ${fc === 'Blank' ? 'Deleted / lost' : getForecastCategoryLabel(fc)} (${acvM(val)})`, { category: fc }, { forecast_category: fc })}
-                          >
-                            {acvM(val)}
-                          </td>
-                        )
-                      })}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* ── Regional & Portfolio Insights ───────────────────────────── */}
-            <InsightCard
-              title="Regional & Portfolio Insights"
-              subtitle="Key trends and concentration across territories"
-              insights={getOverviewInsights(summary, regional, movements, (title, params) => openDealsQuery(title, params))}
-              className="h-full"
-            />
-        </CardRow>
       </section>
 
       {/* Deal modal */}

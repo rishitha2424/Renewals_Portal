@@ -73,7 +73,7 @@ export default function CommandPalette() {
         { id: 'regions', label: 'Regions', category: 'Navigation', icon: Globe2, to: '/regions' },
         { id: 'bu', label: 'Business Units', category: 'Navigation', icon: Building2, to: '/business-units' },
         { id: 'approvals', label: 'Approvals', category: 'Navigation', icon: CheckCircle2, to: '/approvals' },
-        { id: 'delayed', label: 'Delayed Renewals', category: 'Navigation', icon: Clock, to: '/delayed' },
+        { id: 'delayed', label: 'Delayed Renewals and Slippage', category: 'Navigation', icon: Clock, to: '/delayed' },
         { id: 'expiry', label: 'Expiry Timeline', category: 'Navigation', icon: Calendar, to: '/expiry' },
         { id: 'explore', label: 'Data Explorer', category: 'Navigation', icon: Table2, to: '/opportunities' },
         { id: 'messages', label: 'Messages Hub', category: 'Navigation', icon: MessageSquare, to: '/messages' },

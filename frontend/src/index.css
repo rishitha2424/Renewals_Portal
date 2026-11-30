@@ -64,7 +64,7 @@
     background-color: var(--bg-primary);
     color: var(--text-primary);
     transition: background-color 0.15s ease, color 0.15s ease;
-    font-size: 15px;
+    font-size: 16px;
     line-height: 1.5;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
@@ -119,38 +119,38 @@
 @layer components {
   /* Type Scale with Fluid clamp() */
   .type-page-title {
-    font-size: clamp(1.25rem, 1.1rem + 0.65vw, 1.625rem);
-    line-height: 1.3;
+    font-size: clamp(1.45rem, 1.25rem + 0.7vw, 1.875rem);
+    line-height: 1.28;
     font-weight: 700;
     letter-spacing: -0.015em;
   }
   .type-section-title {
-    font-size: clamp(0.875rem, 0.8rem + 0.35vw, 1.125rem);
-    line-height: 1.4;
-    font-weight: 600;
+    font-size: clamp(1rem, 0.92rem + 0.35vw, 1.25rem);
+    line-height: 1.38;
+    font-weight: 700;
     letter-spacing: -0.01em;
   }
   .type-card-label {
-    font-size: clamp(0.7rem, 0.65rem + 0.2vw, 0.75rem);
-    line-height: 1rem;
-    font-weight: 500;
+    font-size: clamp(0.75rem, 0.72rem + 0.2vw, 0.875rem);
+    line-height: 1.15rem;
+    font-weight: 600;
     color: var(--text-muted);
   }
   .type-big-number {
-    font-size: clamp(1.25rem, 1.05rem + 0.8vw, 1.75rem);
-    line-height: 1.25;
-    font-weight: 700;
+    font-size: clamp(1.45rem, 1.25rem + 0.85vw, 2rem);
+    line-height: 1.22;
+    font-weight: 800;
     font-variant-numeric: tabular-nums;
   }
   .type-body {
-    font-size: clamp(0.8125rem, 0.775rem + 0.2vw, 0.875rem);
-    line-height: 1.35rem;
+    font-size: clamp(0.875rem, 0.85rem + 0.2vw, 1rem);
+    line-height: 1.45rem;
     font-weight: 400;
   }
   .type-caption {
-    font-size: 0.75rem; /* 12px */
-    line-height: 1rem;
-    font-weight: 400;
+    font-size: 0.8125rem; /* 13px */
+    line-height: 1.15rem;
+    font-weight: 500;
     color: var(--text-muted);
   }
 
@@ -167,8 +167,8 @@
   .table-header {
     background: var(--bg-secondary);
     color: var(--text-muted);
-    font-size: 11px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     border-bottom: 1px solid var(--border);
@@ -178,11 +178,10 @@
   .data-table,
   .table-enterprise {
     table-layout: auto;
-    width: max-content;
-    min-width: 100%;
+    width: 100%;
     border-collapse: collapse;
-    font-size: 12px;
-    line-height: 1.35;
+    font-size: 14px;
+    line-height: 1.45;
     color: var(--text-primary);
   }
   .data-table thead,
@@ -191,24 +190,35 @@
   }
   .data-table th,
   .table-enterprise th {
-    padding: 8px 12px;
-    font-size: 11px;
-    font-weight: 600;
+    padding: 9px 8px;
+    font-size: 13px;
+    font-weight: 700;
     background: var(--bg-secondary);
     border-bottom: 1px solid var(--border);
     position: sticky;
     top: 0;
     z-index: 10;
-    white-space: nowrap;
+    white-space: normal;
+    line-height: 1.25;
+    vertical-align: middle;
     user-select: none;
     letter-spacing: 0.03em;
   }
+  .data-table.min-w-max th,
+  .table-enterprise.min-w-max th {
+    padding: 10px 12px;
+    white-space: nowrap;
+  }
   .data-table td,
   .table-enterprise td {
-    padding: 8px 12px;
-    font-size: 12px;
+    padding: 9px 8px;
+    font-size: 14px;
     border-bottom: 1px solid var(--border-subtle);
-    height: 36px;
+    height: 42px;
+  }
+  .data-table.min-w-max td,
+  .table-enterprise.min-w-max td {
+    padding: 10px 12px;
   }
   .data-table tr:hover td,
   .table-enterprise tr:hover td {
@@ -219,14 +229,18 @@
     border-bottom: none;
   }
 
-  /* First (label) column: sized to content, min 140px, max 260px, ellipsis */
+  /* First (label) column: left-aligned; preserve wrap unless explicit truncate/col-label is set */
   .data-table th:first-child,
   .data-table td:first-child,
   .table-enterprise th:first-child,
-  .table-enterprise td:first-child,
+  .table-enterprise td:first-child {
+    text-align: left;
+  }
+  .data-table.min-w-max th:first-child,
+  .data-table.min-w-max td:first-child,
   .col-label,
   .col-main {
-    min-width: 140px;
+    min-width: 100px;
     max-width: 260px;
     text-align: left;
     overflow: hidden;
@@ -234,18 +248,18 @@
     white-space: nowrap;
   }
 
-  /* Number, money, percent and date columns: 90-130px, right-aligned, tabular-nums, 8px 12px padding */
+  /* Number, money, percent and date columns: compact proportional widths, centered, tabular-nums */
   .col-num,
   .col-money,
   .col-pct,
   .col-date {
     width: auto;
-    min-width: 90px;
-    max-width: 130px;
-    text-align: right;
+    min-width: 0;
+    max-width: none;
+    text-align: center;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    padding: 8px 12px;
+    padding: 8px 10px;
   }
   .data-table th.text-right,
   .data-table td.text-right,
@@ -313,43 +327,40 @@
   }
   .col-stat {
     width: auto;
-    min-width: 100px;
-    max-width: 120px;
-    text-align: right;
+    min-width: 0;
+    max-width: none;
+    text-align: center;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
-  /* Executive Summary: all stacked tables use the SAME fixed column widths */
+  /* Executive Summary: all stacked tables fit cleanly with fixed proportions */
   .exec-table {
     table-layout: fixed !important;
     width: 100% !important;
     border-collapse: collapse;
-    font-size: 12px;
-    line-height: 1.35;
+    font-size: 14px;
+    line-height: 1.4;
   }
   .exec-table th,
   .exec-table td {
-    padding: 8px 12px;
-    height: 36px;
+    padding: 9px 12px;
+    height: 40px;
     border-bottom: 1px solid var(--border-subtle);
   }
   .exec-table th:first-child,
   .exec-table td:first-child {
-    width: 280px;
-    min-width: 280px;
+    width: 240px;
+    min-width: 180px;
     max-width: 280px;
     text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
   }
   .exec-table th.col-exec-num,
   .exec-table td.col-exec-num {
-    width: 120px;
-    min-width: 120px;
-    max-width: 120px;
-    text-align: right;
+    width: auto;
+    text-align: center;
     font-variant-numeric: tabular-nums;
     padding: 8px 12px;
     white-space: nowrap;
@@ -428,6 +439,16 @@
 
 
 
+}
+
+/* Utility to enforce readable 12px minimum text floor globally */
+@layer utilities {
+  [class*="text-[9px]"],
+  [class*="text-[10px]"],
+  [class*="text-[11px]"] {
+    font-size: 12px !important;
+    line-height: 1.35 !important;
+  }
 }
 
 /* Utility to hide scrollbar while allowing scrolling */

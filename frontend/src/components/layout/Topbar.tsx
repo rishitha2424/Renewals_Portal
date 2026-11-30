@@ -970,83 +970,98 @@ export default function Topbar() {
                         </div>
                       </button>
                     </div>
-                  ) : (
-                    <>
-                      <div className="py-1">
-                        <p className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                          Renewals Scope (Default)
-                        </p>
-                        <button
-                          type="button"
-                          disabled={!!downloadingFormat}
-                          onClick={() => handleDownload('pptx', 'renewals')}
-                          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                          id="topbar-download-pptx-btn"
-                        >
-                          {downloadingFormat === 'pptx' ? (
-                            <Loader2 className="w-4 h-4 text-amber-500 animate-spin flex-shrink-0" />
-                          ) : (
-                            <Presentation className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                          )}
-                          <div className="flex-1">
-                            <p className="font-medium">PowerPoint (.pptx)</p>
-                            <p className="text-[10px] text-[var(--text-muted)]">Renewals deck (24 slides)</p>
-                          </div>
-                        </button>
+                  ) : (() => {
+                    const salesTypesList: any[] = Array.isArray(filterOpts?.sales_types) ? filterOpts.sales_types : []
+                    const hasMultipleSalesTypes = salesTypesList.length > 1
+                    const singleSalesTypeName = salesTypesList[0]?.label || 'Renewals'
+                    return (
+                      <>
+                        <div className="py-1">
+                          <p className="px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            Summary reports
+                          </p>
+                          <button
+                            type="button"
+                            disabled={!!downloadingFormat}
+                            onClick={() => handleDownload('pptx', 'renewals')}
+                            className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            id="topbar-download-pptx-btn"
+                          >
+                            {downloadingFormat === 'pptx' ? (
+                              <Loader2 className="w-4 h-4 text-amber-500 animate-spin flex-shrink-0" />
+                            ) : (
+                              <Presentation className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                            )}
+                            <div className="flex-1">
+                              <p className="font-semibold">PowerPoint (.pptx)</p>
+                              <p className="text-xs text-[var(--text-muted)]">
+                                {singleSalesTypeName} deck (24 slides)
+                              </p>
+                            </div>
+                          </button>
 
-                        <button
-                          type="button"
-                          disabled={!!downloadingFormat}
-                          onClick={() => handleDownload('xlsx', 'renewals')}
-                          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                          id="topbar-download-excel-btn"
-                        >
-                          {downloadingFormat === 'xlsx' ? (
-                            <Loader2 className="w-4 h-4 text-emerald-600 animate-spin flex-shrink-0" />
-                          ) : (
-                            <FileSpreadsheet className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                          )}
-                          <div className="flex-1">
-                            <p className="font-medium">Excel (.xlsx)</p>
-                            <p className="text-[10px] text-[var(--text-muted)]">Renewals summaries (10 sheets)</p>
-                          </div>
-                        </button>
-                      </div>
+                          <button
+                            type="button"
+                            disabled={!!downloadingFormat}
+                            onClick={() => handleDownload('xlsx', 'renewals')}
+                            className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            id="topbar-download-excel-btn"
+                          >
+                            {downloadingFormat === 'xlsx' ? (
+                              <Loader2 className="w-4 h-4 text-emerald-600 animate-spin flex-shrink-0" />
+                            ) : (
+                              <FileSpreadsheet className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                            )}
+                            <div className="flex-1">
+                              <p className="font-semibold">Excel (.xlsx)</p>
+                              <p className="text-xs text-[var(--text-muted)]">
+                                {singleSalesTypeName} summary sheets
+                              </p>
+                            </div>
+                          </button>
+                        </div>
 
-                      <div className="py-1">
-                        <p className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                          Full Sheet (All Sales Types)
-                        </p>
-                        <button
-                          type="button"
-                          disabled={!!downloadingFormat}
-                          onClick={() => handleDownload('pptx', 'full')}
-                          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                          id="topbar-download-pptx-full-btn"
-                        >
-                          <Presentation className="w-4 h-4 text-amber-500/80 flex-shrink-0" />
-                          <div className="flex-1">
-                            <p className="font-medium">PowerPoint (Full Sheet)</p>
-                            <p className="text-[10px] text-[var(--text-muted)]">All sales types</p>
-                          </div>
-                        </button>
+                        {hasMultipleSalesTypes && (
+                          <div className="py-1 border-t border-[var(--border-subtle)]">
+                            <p className="px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                              Full sheet export (all sales types)
+                            </p>
+                            <button
+                              type="button"
+                              disabled={!!downloadingFormat}
+                              onClick={() => handleDownload('pptx', 'full')}
+                              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              id="topbar-download-pptx-full-btn"
+                            >
+                              <Presentation className="w-4 h-4 text-amber-500/80 flex-shrink-0" />
+                              <div className="flex-1">
+                                <p className="font-semibold">PowerPoint (Full sheet)</p>
+                                <p className="text-xs text-[var(--text-muted)]">
+                                  24 slides · {salesTypesList.map((s: any) => s.label).join(' & ')}
+                                </p>
+                              </div>
+                            </button>
 
-                        <button
-                          type="button"
-                          disabled={!!downloadingFormat}
-                          onClick={() => handleDownload('xlsx', 'full')}
-                          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                          id="topbar-download-excel-full-btn"
-                        >
-                          <FileSpreadsheet className="w-4 h-4 text-emerald-600/80 flex-shrink-0" />
-                          <div className="flex-1">
-                            <p className="font-medium">Excel (Full Sheet)</p>
-                            <p className="text-[10px] text-[var(--text-muted)]">All sales types</p>
+                            <button
+                              type="button"
+                              disabled={!!downloadingFormat}
+                              onClick={() => handleDownload('xlsx', 'full')}
+                              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              id="topbar-download-excel-full-btn"
+                            >
+                              <FileSpreadsheet className="w-4 h-4 text-emerald-600/80 flex-shrink-0" />
+                              <div className="flex-1">
+                                <p className="font-semibold">Excel (Full sheet)</p>
+                                <p className="text-xs text-[var(--text-muted)]">
+                                  Summary sheets · {salesTypesList.map((s: any) => s.label).join(' & ')}
+                                </p>
+                              </div>
+                            </button>
                           </div>
-                        </button>
-                      </div>
-                    </>
-                  )}
+                        )}
+                      </>
+                    )
+                  })()}
 
                   <div className="px-2.5 py-1.5 bg-[var(--bg-secondary)]/50 rounded-b-lg">
                     <p className="text-[10px] font-medium text-[var(--text-muted)] text-center">

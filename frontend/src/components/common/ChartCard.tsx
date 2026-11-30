@@ -79,50 +79,53 @@ export default function ChartCard({
           {action && <div className="shrink-0">{action}</div>}
         </div>
 
-        {/* Content - Scales inside absolute container (B) */}
-        <div className="relative flex-1 min-h-[200px] w-full min-w-0 my-1">
-          <div className="absolute inset-0 w-full h-full flex flex-col justify-start overflow-hidden">
-            {data.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)] py-4 text-center my-auto">{emptyText}</p>
-            ) : type === 'horizontal-bars' ? (
-            <div className="flex-1 flex flex-col justify-start gap-2.5 overflow-y-auto">
-              {data.map((d) => {
-                const pct = d.percentage ?? (calculatedTotal > 0 ? (d.value / calculatedTotal) * 100 : 0)
-                const barColor = d.color || toneDef.hex
-                return (
-                  <div
-                    key={d.label}
-                    onClick={d.onClick}
-                    className={clsx(
-                      'group space-y-1 p-1 rounded transition-colors',
-                      d.onClick ? 'cursor-pointer hover:bg-[var(--bg-secondary)]/60' : 'cursor-default'
-                    )}
-                    title={`${d.label}: ${d.formattedValue ?? d.value} (${pct.toFixed(1)}%)`}
-                  >
-                    <div className="flex items-center justify-between text-xs sm:text-sm">
-                      <span className="font-semibold text-[var(--text-primary)] truncate flex-1 min-w-0 pr-2" title={d.label}>
-                        {d.label}
+        {/* Content */}
+        {data.length === 0 ? (
+          <div className="flex-1 flex items-center justify-center min-h-[120px]">
+            <p className="text-xs text-[var(--text-muted)] py-4 text-center">{emptyText}</p>
+          </div>
+        ) : type === 'horizontal-bars' ? (
+          <div className="flex-1 flex flex-col justify-evenly gap-2.5 w-full min-w-0 my-1">
+            {data.map((d) => {
+              const pct = d.percentage ?? (calculatedTotal > 0 ? (d.value / calculatedTotal) * 100 : 0)
+              const barColor = d.color || toneDef.hex
+              return (
+                <div
+                  key={d.label}
+                  onClick={d.onClick}
+                  className={clsx(
+                    'group space-y-1 p-1.5 rounded-lg transition-colors',
+                    d.onClick ? 'cursor-pointer hover:bg-[var(--bg-secondary)]/60' : 'cursor-default'
+                  )}
+                  title={`${d.label}: ${d.formattedValue ?? d.value} (${pct.toFixed(1)}%)`}
+                >
+                  <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
+                    <span className="font-semibold text-[var(--text-primary)] truncate flex-1 min-w-0" title={d.label}>
+                      {d.label}
+                    </span>
+                    <div className="flex items-center gap-2 tabular-nums shrink-0">
+                      <span className="font-bold text-[var(--text-primary)]">
+                        {d.formattedValue ?? d.value}
                       </span>
-                      <div className="flex items-center gap-2 tabular-nums">
-                        <span className="font-bold text-[var(--text-primary)]">
-                          {d.formattedValue ?? d.value}
-                        </span>
-                        <span className="text-xs text-[var(--text-muted)] w-11 text-right font-medium">
-                          {pct.toFixed(1)}%
-                        </span>
-                      </div>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{ width: `${Math.min(100, Math.max(0, pct))}%`, backgroundColor: barColor }}
-                      />
+                      <span className="text-xs text-[var(--text-muted)] w-12 text-right font-medium">
+                        {pct.toFixed(1)}%
+                      </span>
                     </div>
                   </div>
-                )
-              })}
-            </div>
-          ) : type === 'vertical-bars' ? (
+                  <div className="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{ width: `${Math.min(100, Math.max(2, pct))}%`, backgroundColor: barColor }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+        <div className="relative flex-1 min-h-[200px] w-full min-w-0 my-1">
+          <div className="absolute inset-0 w-full h-full flex flex-col justify-start overflow-hidden">
+            {type === 'vertical-bars' ? (
             <div className="flex-1 flex flex-col h-full min-h-0 pt-1 pb-0.5 overflow-hidden">
               {(() => {
                 const maxVal = Math.max(...data.map((d) => d.value), 1)
@@ -355,7 +358,7 @@ export default function ChartCard({
               })()}
             </div>
           ) : (type === 'benchmark-bars' || (type === 'diverging-bars' && (benchmark != null || data.some((d) => d.benchmark != null)))) ? (
-            <div className="flex-1 flex flex-col justify-start gap-2 py-1 min-h-0 overflow-y-auto pr-1">
+            <div className="flex-1 flex flex-col justify-between gap-2 py-1 min-h-0 overflow-hidden">
               {/* Benchmark Reference Ruler Header */}
               {benchmark != null && (
                 <div className="relative w-full h-3.5 mb-0.5 text-xs font-mono text-[var(--text-muted)] select-none shrink-0 border-b border-[var(--border-subtle)] pb-1">
@@ -370,6 +373,7 @@ export default function ChartCard({
                   <span className="absolute right-0 bottom-0.5">100%</span>
                 </div>
               )}
+              <div className="flex-1 min-h-0 flex flex-col justify-evenly gap-2 overflow-y-auto pr-1">
               {(() => {
                 const bmVal = benchmark ?? 50
                 const isCompact = data.length > 5
@@ -457,6 +461,7 @@ export default function ChartCard({
                   )
                 })
               })()}
+              </div>
             </div>
           ) : type === 'diverging-bars' ? (
             <div className="flex-1 flex flex-col justify-between gap-2 py-1">
@@ -494,9 +499,10 @@ export default function ChartCard({
               })()}
             </div>
           ) : type === 'donut' ? (
-            <div className="flex-1 flex flex-col items-center justify-start gap-2 p-1 min-h-0 overflow-hidden">
+            <div className="flex-1 flex flex-col items-center justify-between gap-3 p-1 min-h-0 overflow-hidden">
               {/* Donut SVG - Interactive hover & click slices */}
-              <div className="relative w-32 h-32 sm:w-36 sm:h-36 2xl:w-40 2xl:h-40 shrink-0 mx-auto my-1">
+              <div className="flex-1 min-h-[150px] max-h-[230px] w-full flex items-center justify-center">
+              <div className="relative w-36 h-36 sm:w-44 sm:h-44 2xl:w-48 2xl:h-48 shrink-0 mx-auto">
                 <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
                   {(() => {
                     let cumulative = 0
@@ -557,9 +563,10 @@ export default function ChartCard({
                   )}
                 </div>
               </div>
+              </div>
 
               {/* Legend directly below donut */}
-              <div className="w-full space-y-1 overflow-y-auto flex-1 min-h-0 pr-1">
+              <div className="w-full flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-y-auto pr-1">
                 {data.map((d, idx) => {
                   const pct = d.percentage ?? (calculatedTotal > 0 ? (d.value / calculatedTotal) * 100 : 0)
                   const isHovered = hoveredSlice === idx
@@ -570,7 +577,7 @@ export default function ChartCard({
                       onMouseEnter={() => setHoveredSlice(idx)}
                       onMouseLeave={() => setHoveredSlice(null)}
                       className={clsx(
-                        'flex items-center justify-between p-1.5 rounded text-xs transition-colors border',
+                        'flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors border flex-1',
                         isHovered
                           ? 'bg-[var(--bg-secondary)] border-[#00A3AD] shadow-xs'
                           : 'hover:bg-[var(--bg-secondary)] border-[var(--border-subtle)]',
@@ -635,6 +642,7 @@ export default function ChartCard({
           )}
           </div>
         </div>
+        )}
       </div>
 
       {footer && <div className="pt-2 border-t border-[var(--border-subtle)] mt-2 shrink-0">{footer}</div>}

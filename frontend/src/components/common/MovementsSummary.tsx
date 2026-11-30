@@ -94,16 +94,16 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
       {/* Positive / Negative tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* GREEN – Positive */}
-        <div className="rounded-xl border border-emerald-500/20 bg-[var(--bg-card)] overflow-x-auto shadow-xs">
+        <div className="rounded-xl border border-emerald-500/20 bg-[var(--bg-card)] overflow-hidden shadow-xs">
           <div className="px-4 py-2.5 bg-emerald-600 text-white flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
               <TrendingUp className="w-4 h-4 text-white" /> Positive Movements
             </h3>
-            <span className="text-[11px] font-semibold text-emerald-100 font-mono">
+            <span className="text-xs font-semibold text-emerald-100 font-mono">
               +{acvM(posTotal)}
             </span>
           </div>
-          <table className="w-full min-w-[300px] text-xs table-fixed">
+          <table className="w-full text-xs table-fixed">
             <colgroup>
               <col className="w-[44%]" />
               <col className="w-[24%]" />
@@ -113,7 +113,7 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
               <tr className="text-[var(--text-muted)]">
                 <th className="text-left px-3.5 py-2 font-semibold">Movement</th>
                 <th className="text-center px-3 py-2 font-semibold">Count</th>
-                <th className="text-right px-3.5 py-2 font-semibold">ACV</th>
+                <th className="text-center px-3.5 py-2 font-semibold">ACV</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-emerald-500/10">
@@ -136,7 +136,7 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
                       )
                     }
                   >
-                    <td className="px-3.5 py-2.5 font-medium flex items-center gap-1.5 flex-wrap">
+                    <td className="px-3.5 py-2.5 text-left font-medium flex items-center gap-1.5 flex-wrap">
                       {row.label ? (
                         <span className="font-bold text-[var(--text-primary)]">{row.label}</span>
                       ) : (
@@ -150,7 +150,7 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
                     <td className="px-3 py-2.5 text-center font-mono font-bold text-emerald-700 dark:text-emerald-400">
                       {row.count}
                     </td>
-                    <td className="px-3.5 py-2.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    <td className="px-3.5 py-2.5 text-center font-mono font-bold text-emerald-600 dark:text-emerald-400">
                       +{acvM(row.acv)}
                     </td>
                   </tr>
@@ -158,11 +158,11 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
               )}
               {pos.length > 0 && (
                 <tr className="bg-emerald-500/10 border-t-2 border-emerald-500/30 font-bold">
-                  <td className="px-3.5 py-2 text-emerald-700 dark:text-emerald-400">Total</td>
+                  <td className="px-3.5 py-2 text-left text-emerald-700 dark:text-emerald-400">Total</td>
                   <td className="px-3 py-2 text-center font-mono text-emerald-700 dark:text-emerald-400">
                     {pos.reduce((s: number, r: any) => s + (r.count ?? 0), 0)}
                   </td>
-                  <td className="px-3.5 py-2 text-right font-mono text-emerald-700 dark:text-emerald-400">
+                  <td className="px-3.5 py-2 text-center font-mono text-emerald-700 dark:text-emerald-400">
                     +{acvM(posTotal)}
                   </td>
                 </tr>
@@ -172,16 +172,16 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
         </div>
 
         {/* RED – Negative */}
-        <div className="rounded-xl border border-rose-500/20 bg-[var(--bg-card)] overflow-x-auto shadow-xs">
+        <div className="rounded-xl border border-rose-500/20 bg-[var(--bg-card)] overflow-hidden shadow-xs">
           <div className="px-4 py-2.5 bg-rose-600 text-white flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
               <TrendingDown className="w-4 h-4 text-white" /> Negative Movements
             </h3>
-            <span className="text-[11px] font-semibold text-rose-100 font-mono">
+            <span className="text-xs font-semibold text-rose-100 font-mono">
               -{acvM(negTotal)}
             </span>
           </div>
-          <table className="w-full min-w-[300px] text-xs table-fixed">
+          <table className="w-full text-xs table-fixed">
             <colgroup>
               <col className="w-[44%]" />
               <col className="w-[24%]" />
@@ -191,7 +191,7 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
               <tr className="text-[var(--text-muted)]">
                 <th className="text-left px-3.5 py-2 font-semibold">Movement</th>
                 <th className="text-center px-3 py-2 font-semibold">Count</th>
-                <th className="text-right px-3.5 py-2 font-semibold">ACV</th>
+                <th className="text-center px-3.5 py-2 font-semibold">ACV</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-rose-500/10">
@@ -214,7 +214,7 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
                       )
                     }
                   >
-                    <td className="px-3.5 py-2.5 font-medium flex items-center gap-1.5 flex-wrap">
+                    <td className="px-3.5 py-2.5 text-left font-medium flex items-center gap-1.5 flex-wrap">
                       {row.label ? (
                         <span className="flex items-center gap-1.5">
                           {row.label.toLowerCase().includes('slip') && (
@@ -241,7 +241,7 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
                     <td className="px-3.5 py-2.5 text-center font-mono font-bold text-rose-700 dark:text-rose-400">
                       {row.count}
                     </td>
-                    <td className="px-3.5 py-2.5 text-right font-mono font-bold text-rose-600 dark:text-rose-400">
+                    <td className="px-3.5 py-2.5 text-center font-mono font-bold text-rose-600 dark:text-rose-400">
                       -{acvM(row.acv)}
                     </td>
                   </tr>
@@ -249,11 +249,11 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
               )}
               {neg.length > 0 && (
                 <tr className="bg-rose-500/10 border-t-2 border-rose-500/30 font-bold">
-                  <td className="px-3.5 py-2 text-rose-700 dark:text-rose-400">Total</td>
+                  <td className="px-3.5 py-2 text-left text-rose-700 dark:text-rose-400">Total</td>
                   <td className="px-3.5 py-2 text-center font-mono text-rose-700 dark:text-rose-400">
                     {neg.reduce((s: number, r: any) => s + (r.count ?? 0), 0)}
                   </td>
-                  <td className="px-3.5 py-2 text-right font-mono text-rose-700 dark:text-rose-400">
+                  <td className="px-3.5 py-2 text-center font-mono text-rose-700 dark:text-rose-400">
                     -{acvM(negTotal)}
                   </td>
                 </tr>
@@ -274,48 +274,48 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
               {apv.reduce((s: number, r: any) => s + (r.count ?? 0), 0)} Status Changes ({acvM(apvTotal)})
             </span>
           </div>
-          <div className="rounded-xl border border-[var(--border)] overflow-x-auto">
-            <table className="w-full min-w-[560px] text-xs table-fixed">
+          <div className="rounded-xl border border-[var(--border)] overflow-hidden">
+            <table className="w-full text-xs table-fixed">
               <colgroup>
-                <col className="w-[28%]" />
-                <col className="w-[28%]" />
+                <col className="w-[26%]" />
+                <col className="w-[26%]" />
                 <col className="w-[16%]" />
-                <col className="w-[16%]" />
-                <col className="w-[12%]" />
+                <col className="w-[18%]" />
+                <col className="w-[14%]" />
               </colgroup>
               <thead className="bg-[var(--bg-secondary)]">
                 <tr>
                   <th className="text-left px-4 py-2.5 font-semibold text-[var(--text-muted)]">
                     From Approval Status
                   </th>
-                  <th className="text-left px-4 py-2.5 font-semibold text-[var(--text-muted)]">
+                  <th className="text-center px-3 py-2.5 font-semibold text-[var(--text-muted)]">
                     To Approval Status
                   </th>
-                  <th className="text-right px-4 py-2.5 font-semibold text-[var(--text-muted)]">
+                  <th className="text-center px-3 py-2.5 font-semibold text-[var(--text-muted)]">
                     Opportunity Count
                   </th>
-                  <th className="text-right px-4 py-2.5 font-semibold text-[var(--text-muted)]">
+                  <th className="text-center px-3 py-2.5 font-semibold text-[var(--text-muted)]">
                     ACV Value ($M)
                   </th>
-                  <th className="text-center px-4 py-2.5 font-semibold text-[var(--text-muted)]">Action</th>
+                  <th className="text-center px-3 py-2.5 font-semibold text-[var(--text-muted)]">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {apv.map((row: any, i: number) => (
                   <tr key={i} className="hover:bg-[var(--bg-secondary)] transition-colors">
-                    <td className="px-4 py-2.5 text-[var(--text-secondary)] font-medium">
+                    <td className="px-4 py-2.5 text-left text-[var(--text-secondary)] font-medium">
                       <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)]">
                         {getApprovalStatusLabel(row.from_status)}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                    <td className="px-3 py-2.5 text-center font-semibold text-emerald-600 dark:text-emerald-400">
                       <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
                         {getApprovalStatusLabel(row.to_status)}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-bold">{row.count}</td>
-                    <td className="px-4 py-2.5 text-right font-mono font-semibold">{acvM(row.acv)}</td>
-                    <td className="px-4 py-2.5 text-center">
+                    <td className="px-3 py-2.5 text-center font-mono font-bold">{row.count}</td>
+                    <td className="px-3 py-2.5 text-center font-mono font-semibold">{acvM(row.acv)}</td>
+                    <td className="px-3 py-2.5 text-center">
                       <button
                         type="button"
                         onClick={() =>
@@ -325,7 +325,7 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
                             row.deals
                           )
                         }
-                        className="text-[10px] font-bold text-[var(--brand-teal)] hover:underline inline-flex items-center gap-1"
+                        className="text-xs font-bold text-[var(--brand-teal)] hover:underline inline-flex items-center gap-1"
                       >
                         View Deals →
                       </button>
@@ -333,13 +333,13 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
                   </tr>
                 ))}
                 <tr className="bg-[var(--bg-secondary)] font-bold border-t-2 border-[var(--border)]">
-                  <td className="px-4 py-2.5 text-[var(--text-muted)]" colSpan={2}>
+                  <td className="px-4 py-2.5 text-left text-[var(--text-muted)]" colSpan={2}>
                     Total Approval Movements
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono">
+                  <td className="px-3 py-2.5 text-center font-mono">
                     {apv.reduce((s: number, r: any) => s + (r.count ?? 0), 0)}
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono">{acvM(apvTotal)}</td>
+                  <td className="px-3 py-2.5 text-center font-mono">{acvM(apvTotal)}</td>
                   <td />
                 </tr>
               </tbody>

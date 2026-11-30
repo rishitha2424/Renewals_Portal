@@ -460,20 +460,21 @@ function BusinessUnitsContent() {
         )
       })()}
 
-      {/* 3. Equal-Height Grid: Heatmap (max-content) + BU Signals & Commit Coverage (1fr) + BU Share Donut (340px) */}
+      {/* 3. Equal-Height Grid: Heatmap + BU Signals & Commit Coverage + BU Share Donut */}
       <div id="bu-heatmap-share" className="scroll-mt-24">
-        <CardRow cols="max-content minmax(0, 1fr) minmax(300px, 340px)" gap="gap-6">
-          {/* Heatmap Card (max-content) */}
-          <div className="card p-5 border border-[var(--border)] shadow-xs flex flex-col justify-between h-full w-full max-w-full">
+        <CardRow cols="minmax(0, 1.35fr) minmax(0, 1fr) minmax(270px, 320px)" gap="gap-6">
+          {/* Heatmap Card */}
+          <div className="card p-4 sm:p-5 border border-[var(--border)] shadow-xs flex flex-col justify-between h-full w-full max-w-full">
             <div className="flex-1 min-h-0 flex flex-col">
               <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3 shrink-0">
                 BU x Forecast Category Heatmap
               </h3>
-              <div className="flex-1 min-h-0 overflow-x-auto">
+              <div className="flex-1 min-h-0 overflow-hidden flex flex-col my-1">
                 <CompactGrid
                   title="BU x Forecast Category Heatmap"
                   rowLabelName="Business Unit"
                   columns={displayCategories}
+                  columnLabels={{ 'Blank': 'Deleted / lost' }}
                   rows={gridRows}
                   totals={{ category: totals.categories, grand: totals.grand }}
                   deltas={gridDeltas}
@@ -484,6 +485,7 @@ function BusinessUnitsContent() {
                   lastweekDate={summary.lastweek_date}
                   heatMode={heatMode}
                   hideCardWrapper={true}
+                  fillHeight={true}
                 />
               </div>
             </div>
@@ -526,11 +528,13 @@ function BusinessUnitsContent() {
           </div>
 
           {/* Middle: BU Signals */}
-          <div className="h-full min-w-0">
+          <div className="h-full min-w-0 flex flex-col">
             <InsightCard
               title="Business unit signals"
               subtitle="Key signals and commitment trajectory"
               insights={getBusinessUnitsInsights(summary, (title, p) => handleCellClick(p?.bu, p?.category, title))}
+              spread={true}
+              className="h-full"
             />
           </div>
 
@@ -598,21 +602,33 @@ function BusinessUnitsContent() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="data-table w-full text-xs text-left whitespace-nowrap">
+          <table className="data-table w-full table-fixed text-xs sm:text-sm text-left" style={{ width: '100%' }}>
+            <colgroup>
+              <col style={{ width: '19%' }} />
+              <col style={{ width: `${((100 - 19 - 7 - 8) / (2 + nonCommitCategories.length + 2)).toFixed(2)}%` }} />
+              <col style={{ width: '7%' }} />
+              <col style={{ width: `${((100 - 19 - 7 - 8) / (2 + nonCommitCategories.length + 2)).toFixed(2)}%` }} />
+              <col style={{ width: '8%' }} />
+              {nonCommitCategories.map((c: string) => (
+                <col key={c} style={{ width: `${((100 - 19 - 7 - 8) / (2 + nonCommitCategories.length + 2)).toFixed(2)}%` }} />
+              ))}
+              <col style={{ width: `${((100 - 19 - 7 - 8) / (2 + nonCommitCategories.length + 2)).toFixed(2)}%` }} />
+              <col style={{ width: `${((100 - 19 - 7 - 8) / (2 + nonCommitCategories.length + 2)).toFixed(2)}%` }} />
+            </colgroup>
             <thead className="bg-[var(--bg-secondary)] text-[var(--text-muted)] border-b border-[var(--border)] sticky top-0 z-10">
               <tr>
-                <th className="sticky left-0 bg-[var(--bg-secondary)] z-20 py-2.5 px-4 font-semibold border-r border-[var(--border)] shadow-xs">Business Unit</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Total ACV</th>
-                <th className="py-2.5 px-3 font-semibold text-right">% Share</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Commit ACV</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Commit Cov %</th>
+                <th className="py-2.5 px-3 text-left font-semibold border-r border-[var(--border)]">Business Unit</th>
+                <th className="py-2.5 px-2 font-semibold text-center">Total ACV</th>
+                <th className="py-2.5 px-2 font-semibold text-center">% Share</th>
+                <th className="py-2.5 px-2 font-semibold text-center">Commit ACV</th>
+                <th className="py-2.5 px-2 font-semibold text-center">Commit Cov %</th>
                 {nonCommitCategories.map((c: string) => (
-                  <th key={c} className="py-2.5 px-3 font-semibold text-right">
-                    {c === 'Blank' ? 'Deleted / lost in snapshot' : c}
+                  <th key={c} className="py-2.5 px-2 font-semibold text-center whitespace-normal leading-tight">
+                    {c === 'Blank' ? 'Deleted / lost' : c}
                   </th>
                 ))}
-                <th className="py-2.5 px-3 font-semibold text-right">Δ vs Yesterday</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Δ vs Last Week</th>
+                <th className="py-2.5 px-2 font-semibold text-center">Δ vs YDay</th>
+                <th className="py-2.5 px-2 font-semibold text-center">Δ vs 7d</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
@@ -627,13 +643,13 @@ function BusinessUnitsContent() {
                     onClick={() => handleCellClick(r.bu, null, `${r.bu} · All Categories`)}
                     className="hover:bg-[var(--bg-muted)]/60 cursor-pointer transition-colors group"
                   >
-                    <td className="sticky left-0 bg-[var(--bg-card)] group-hover:bg-[var(--bg-hover)] z-10 py-2.5 px-4 font-semibold text-[var(--text-primary)] group-hover:text-indigo-600 dark:group-hover:text-indigo-400 border-r border-[var(--border)] shadow-xs">
+                    <td className="py-2.5 px-3 text-left font-semibold text-[var(--text-primary)] group-hover:text-indigo-600 dark:group-hover:text-indigo-400 border-r border-[var(--border)] truncate" title={r.bu}>
                       {r.bu}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-[var(--text-primary)]">
+                    <td className="py-2.5 px-2 text-center font-mono font-bold tabular-nums text-[var(--text-primary)]">
                       {formatCurrency(r.acv)}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                    <td className="py-2.5 px-2 text-center font-mono tabular-nums text-[var(--text-secondary)]">
                       {sharePct.toFixed(1)}%
                     </td>
                     <td
@@ -641,13 +657,13 @@ function BusinessUnitsContent() {
                         e.stopPropagation()
                         handleCellClick(r.bu, 'Commit', `${r.bu} · Commit Deals`)
                       }}
-                      className="py-2.5 px-3 text-right font-mono tabular-nums text-sky-600 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                      className="py-2.5 px-2 text-center font-mono tabular-nums text-sky-600 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
                       title={`View ${r.bu} Commit deals`}
                     >
                       {formatCurrency(commitAcv)}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                      <span className={`inline-block px-1.5 py-0.5 rounded text-[11px] ${
+                    <td className="py-2.5 px-2 text-center font-mono tabular-nums text-[var(--text-secondary)]">
+                      <span className={`inline-block px-1.5 py-0.5 rounded text-xs ${
                         commitCovPct >= 50
                           ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold'
                           : 'text-[var(--text-secondary)]'
@@ -662,7 +678,7 @@ function BusinessUnitsContent() {
                           e.stopPropagation()
                           handleCellClick(r.bu, c, `${r.bu} · ${c} Deals`)
                         }}
-                        className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+                        className="py-2.5 px-2 text-center font-mono tabular-nums text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
                         title={`View ${r.bu} ${c} deals`}
                       >
                         {formatCurrency(r.cells?.[c]?.acv || 0)}
@@ -673,7 +689,7 @@ function BusinessUnitsContent() {
                         e.stopPropagation()
                         handleCellClick(r.bu, null, `${r.bu} · Movement vs Yesterday`, 'delta_yesterday')
                       }}
-                      className="py-2.5 px-3 text-right font-mono tabular-nums hover:underline cursor-pointer"
+                      className="py-2.5 px-2 text-center font-mono tabular-nums hover:underline cursor-pointer"
                       title={`View ${r.bu} deals with movement vs yesterday`}
                     >
                       {deltaSpan(r.delta_yesterday, false)}
@@ -683,7 +699,7 @@ function BusinessUnitsContent() {
                         e.stopPropagation()
                         handleCellClick(r.bu, null, `${r.bu} · Movement vs Last Week`, 'delta_lastweek')
                       }}
-                      className="py-2.5 px-3 text-right font-mono tabular-nums hover:underline cursor-pointer"
+                      className="py-2.5 px-2 text-center font-mono tabular-nums hover:underline cursor-pointer"
                       title={`View ${r.bu} deals with movement vs last week`}
                     >
                       {deltaSpan(r.delta_lastweek, false)}
@@ -697,11 +713,11 @@ function BusinessUnitsContent() {
                 onClick={() => handleCellClick(null, null, 'All Business Units · All Categories')}
                 className="hover:bg-[var(--bg-muted)]/80 cursor-pointer"
               >
-                <td className="sticky left-0 bg-[var(--bg-secondary)] z-10 py-2.5 px-4 font-bold text-[var(--text-primary)] border-r border-[var(--border)] shadow-xs">TOTAL</td>
-                <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-[var(--text-primary)]">
+                <td className="py-2.5 px-3 text-left font-bold text-[var(--text-primary)] border-r border-[var(--border)]">TOTAL</td>
+                <td className="py-2.5 px-2 text-center font-mono font-bold tabular-nums text-[var(--text-primary)]">
                   {formatCurrency(total.acv)}
                 </td>
-                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-primary)]">
+                <td className="py-2.5 px-2 text-center font-mono tabular-nums text-[var(--text-primary)]">
                   100.0%
                 </td>
                 <td
@@ -709,12 +725,12 @@ function BusinessUnitsContent() {
                     e.stopPropagation()
                     handleCellClick(null, 'Commit', 'All Business Units · Commit Deals')
                   }}
-                  className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                  className="py-2.5 px-2 text-center font-mono font-bold tabular-nums text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
                   title="View All Commit deals"
                 >
                   {formatCurrency(totalCommit)}
                 </td>
-                <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-[var(--text-primary)]">
+                <td className="py-2.5 px-2 text-center font-mono font-bold tabular-nums text-[var(--text-primary)]">
                   {commitCov}%
                 </td>
                 {nonCommitCategories.map((c: string) => (
@@ -724,7 +740,7 @@ function BusinessUnitsContent() {
                       e.stopPropagation()
                       handleCellClick(null, c, `All Business Units · ${c} Deals`)
                     }}
-                    className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-[var(--text-primary)] hover:underline cursor-pointer"
+                    className="py-2.5 px-2 text-center font-mono font-bold tabular-nums text-[var(--text-primary)] hover:underline cursor-pointer"
                     title={`View All ${c} deals`}
                   >
                     {formatCurrency(totals.categories[c]?.acv || 0)}
@@ -735,7 +751,7 @@ function BusinessUnitsContent() {
                     e.stopPropagation()
                     handleCellClick(null, null, 'All Business Units · Movement vs Yesterday', 'delta_yesterday')
                   }}
-                  className="py-2.5 px-3 text-right font-mono font-bold tabular-nums hover:underline cursor-pointer"
+                  className="py-2.5 px-2 text-center font-mono font-bold tabular-nums hover:underline cursor-pointer"
                   title="View All deals with movement vs yesterday"
                 >
                   {deltaSpan(totals.grand.delta_yesterday, false)}
@@ -745,7 +761,7 @@ function BusinessUnitsContent() {
                     e.stopPropagation()
                     handleCellClick(null, null, 'All Business Units · Movement vs Last Week', 'delta_lastweek')
                   }}
-                  className="py-2.5 px-3 text-right font-mono font-bold tabular-nums hover:underline cursor-pointer"
+                  className="py-2.5 px-2 text-center font-mono font-bold tabular-nums hover:underline cursor-pointer"
                   title="View All deals with movement vs last week"
                 >
                   {deltaSpan(totals.grand.delta_lastweek, false)}
@@ -759,7 +775,7 @@ function BusinessUnitsContent() {
 
       {/* 5. Top Opportunities Section */}
       <div id="bu-top-opps" className="scroll-mt-24">
-        <CardRow cols="max-content minmax(320px, 1fr)" gap="gap-6">
+        <CardRow cols="minmax(0, 1.45fr) minmax(320px, 1fr)" gap="gap-6">
           {/* Opportunities Table Card (max-content) */}
           <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-xl shadow-xs p-5 flex flex-col justify-between h-full w-full max-w-full">
             <div>
@@ -812,15 +828,22 @@ function BusinessUnitsContent() {
               </div>
 
               {/* Opportunities Table */}
-              <div className="overflow-x-auto rounded-lg border border-[var(--border)] table-compact-container">
-                <table className="data-table text-left text-xs whitespace-nowrap">
+              <div className="overflow-hidden rounded-lg border border-[var(--border)]">
+                <table className="data-table w-full table-fixed text-left text-xs sm:text-sm" style={{ width: '100%' }}>
+                  <colgroup>
+                    <col style={{ width: '34%' }} />
+                    <col style={{ width: '22%' }} />
+                    <col style={{ width: '15%' }} />
+                    <col style={{ width: '15%' }} />
+                    <col style={{ width: '14%' }} />
+                  </colgroup>
                   <thead className="bg-[var(--bg-secondary)] text-[var(--text-muted)] border-b border-[var(--border)] sticky top-0">
                     <tr>
-                      <th className="sticky left-0 bg-[var(--bg-secondary)] z-20 py-2 px-3 font-semibold border-r border-[var(--border)] shadow-xs col-opp">Opportunity</th>
-                      <th className="py-2 px-3 font-semibold col-account">Account</th>
-                      <th className="py-2 px-3 font-semibold text-right col-stat">ACV</th>
-                      <th className="py-2 px-3 font-semibold text-center col-meta">Forecast</th>
-                      <th className="py-2 px-3 font-semibold text-right col-date">Close Date</th>
+                      <th className="py-2.5 px-3 font-semibold text-left border-r border-[var(--border)]">Opportunity</th>
+                      <th className="py-2.5 px-2 font-semibold text-center">Account</th>
+                      <th className="py-2.5 px-2 font-semibold text-center">ACV</th>
+                      <th className="py-2.5 px-2 font-semibold text-center">Forecast</th>
+                      <th className="py-2.5 px-2 font-semibold text-center">Close Date</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">
@@ -837,19 +860,19 @@ function BusinessUnitsContent() {
                           onClick={() => setSelectedOppId(d.opportunity_id_18)}
                           className="hover:bg-[var(--bg-muted)]/60 cursor-pointer transition-colors group"
                         >
-                          <td className="sticky left-0 bg-[var(--bg-card)] group-hover:bg-[var(--bg-hover)] z-10 py-2 px-3 font-medium text-[var(--text-primary)] col-opp group-hover:text-indigo-600 dark:group-hover:text-indigo-400 border-r border-[var(--border)] shadow-xs" title={d.opportunity_name}>
+                          <td className="py-2.5 px-3 text-left font-medium text-[var(--text-primary)] truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 border-r border-[var(--border)]" title={d.opportunity_name}>
                             {d.opportunity_name}
                           </td>
-                          <td className="py-2 px-3 text-[var(--text-secondary)] col-account" title={d.account_name}>{d.account_name}</td>
-                          <td className="py-2 px-3 text-right font-mono font-bold tabular-nums text-[var(--text-primary)] col-stat">
+                          <td className="py-2.5 px-2 text-center text-[var(--text-secondary)] truncate" title={d.account_name}>{d.account_name}</td>
+                          <td className="py-2.5 px-2 text-center font-mono font-bold tabular-nums text-[var(--text-primary)] whitespace-nowrap">
                             {formatCurrency(d.forecast_acv_amount)}
                           </td>
-                          <td className="py-2 px-3 text-center col-meta">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${getCategoryBadgeStyle(d.forecast_category)}`}>
+                          <td className="py-2.5 px-2 text-center">
+                            <span className={`px-2 py-0.5 rounded text-xs font-medium ${getCategoryBadgeStyle(d.forecast_category)}`}>
                               {d.forecast_category}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-[var(--text-muted)] font-mono text-right col-date">
+                          <td className="py-2.5 px-2 text-center text-[var(--text-muted)] font-mono whitespace-nowrap">
                             {d.close_date ? new Date(d.close_date).toLocaleDateString() : '—'}
                           </td>
                         </tr>
@@ -883,11 +906,12 @@ function BusinessUnitsContent() {
             }))
 
             return (
-              <div className="h-full flex flex-col gap-3 min-w-0">
+              <div className="h-full flex flex-col gap-4 min-w-0">
                 <InsightCard
                   title="BU opportunity signals"
                   subtitle="Deal concentration and key upside signals"
                   insights={getBuTopDealsInsights(topOppsData?.deals || [], total.acv, (id) => setSelectedOppId(id))}
+                  className="shrink-0"
                 />
                 {catData.length > 0 && (
                   <ChartCard
@@ -895,7 +919,7 @@ function BusinessUnitsContent() {
                     subtitle="ACV distribution among listed opportunities"
                     type="horizontal-bars"
                     data={catData}
-                    className="min-h-[140px]"
+                    className="flex-1"
                   />
                 )}
               </div>

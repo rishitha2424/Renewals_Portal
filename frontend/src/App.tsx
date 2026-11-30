@@ -126,7 +126,7 @@ export default function App() {
         '/business-units': 'Business Units — Mobileum Horizon',
         '/bu': 'Business Units — Mobileum Horizon',
         '/regions': 'Regions — Mobileum Horizon',
-        '/delayed': 'Delayed Renewals — Mobileum Horizon',
+        '/delayed': 'Delayed Renewals and Slippage — Mobileum Horizon',
         '/opportunities': 'Data Explorer — Mobileum Horizon',
         '/explore': 'Data Explorer — Mobileum Horizon',
         '/data-uploads': 'Data Uploads — Mobileum Horizon',
