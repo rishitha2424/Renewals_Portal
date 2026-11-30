@@ -81,8 +81,12 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: async () => {
+        let microsoftSignoutUrl: string | null = null
         try {
-          await authLogout()
+          const res = await authLogout()
+          if (res?.microsoft_signout_url && typeof res.microsoft_signout_url === 'string') {
+            microsoftSignoutUrl = res.microsoft_signout_url
+          }
         } catch {
           // Ignore network errors on logout
         } finally {
@@ -94,9 +98,17 @@ export const useAuthStore = create<AuthState>()(
             useAppStore.getState().setActiveSnapshotId(null)
             useAppStore.getState().setCompareSnapshotId(null)
           } catch (_) {}
-          // If in browser, redirect to login
-          if (typeof window !== 'undefined' && window.location.pathname !== appBase + 'login') {
-            window.location.href = appBase + 'login'
+          if (typeof window !== 'undefined') {
+            try {
+              if (microsoftSignoutUrl && microsoftSignoutUrl.startsWith('https://login.microsoftonline.com/')) {
+                window.sessionStorage.setItem('horizon_ms_signout_url', microsoftSignoutUrl)
+              } else {
+                window.sessionStorage.removeItem('horizon_ms_signout_url')
+              }
+            } catch (_) {}
+            if (window.location.pathname !== appBase + 'login') {
+              window.location.href = microsoftSignoutUrl ? `${appBase}login?signed_out=1` : appBase + 'login'
+            }
           }
         }
       },

@@ -196,19 +196,21 @@ Mobileum Horizon supports Single Sign-On (SSO) via Microsoft Entra ID using Open
 
 ### Security Architecture & Principles
 1. **Authentication Only**: Entra ID authenticates user identity; local application controls access and role (`admin`, `management`, `kam`).
-2. **Zero Auto-Provisioning**: Unregistered users cannot access the application. Their attempt generates a pending `SSOAccessRequest` for administrator review.
-3. **Owner Break-Glass**: The system owner (`OWNER_EMAIL` in `.env`) retains break-glass local password login even when SSO is active.
-4. **HTTPS Required**: Microsoft Entra ID requires secure HTTPS redirect URIs in production (enforced via Nginx SSL reverse proxy).
+2. **Entra Subject Binding (`oid` + `tid`)**: On a matched user's first successful SSO login, their Microsoft Entra object ID (`oid`, with `sub` fallback) and tenant ID (`tid`) are stored on the user record (`users.sso_subject`, `users.sso_tenant_id`). Future SSO logins verify the bound `oid`; mismatches are denied and audit-logged without issuing a session. Administrators can view linked status and reset a user's Microsoft link from **User Management**.
+3. **Zero Auto-Provisioning**: Unregistered users cannot access the application. Their attempt generates a pending `SSOAccessRequest` for administrator review.
+4. **Test Mode vs SSO-Only Cutover**: Keeping `SSO_ENABLED=true` and `SSO_PASSWORD_LOGIN_FOR_USERS=true` enables side-by-side Microsoft SSO + email/password login during pilot testing. Once testing is verified, set `SSO_PASSWORD_LOGIN_FOR_USERS=false` and restart the service so only the system owner retains break-glass password login.
+5. **HTTPS Required**: Microsoft Entra ID requires secure HTTPS redirect URIs in production (enforced via Nginx SSL reverse proxy).
 
 ### Step 1: Azure App Registration in Microsoft Entra Portal
 1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com/) or Azure Portal.
 2. Navigate to **Identity > Applications > App registrations** and click **New registration**.
 3. Fill in the registration details:
-   - **Name**: `Mobileum Horizon Renewals Portal`
+   - **Name**: `Renewals Portal`
    - **Supported account types**: `Accounts in this organizational directory only (Single tenant)` (recommended) or multitenant if your organization spans multiple directories.
-   - **Redirect URI**: Select platform **Web** and enter:
+   - **Client type & flow**: Server-side **confidential web client** using Authorization Code flow + **PKCE (`S256`)** (select platform **Web**, NOT SPA/public client).
+   - **Redirect URI**: Enter the exact callback URI matching your deployment:
      ```text
-     # Root deployment:
+     # Root deployment (derived from APP_BASE_URL when redirect URI vars are blank):
      https://<your-domain-or-server-ip>/api/auth/sso/callback
      # Subpath deployment under /renewals (when APP_BASE_URL=https://<your-domain>/renewals):
      https://<your-domain-or-server-ip>/renewals/api/auth/sso/callback
@@ -218,6 +220,19 @@ Mobileum Horizon supports Single Sign-On (SSO) via Microsoft Entra ID using Open
    - **Application (client) ID** -> `AZURE_CLIENT_ID`
    - **Directory (tenant) ID** -> `AZURE_TENANT_ID`
 
+### App Registration URLs & OIDC Metadata Reference
+Exact live values computed from your environment are displayed to administrators in **Admin Settings > Security (Microsoft Entra ID)** (`GET /api/admin/sso/diagnostics`):
+
+| Item | Root Deployment (`APP_BASE_URL=https://<host>`) | `/renewals` Subpath (`APP_BASE_URL=https://<host>/renewals`) |
+| --- | --- | --- |
+| **Redirect / Callback URI** | `https://<host>/api/auth/sso/callback` | `https://<host>/renewals/api/auth/sso/callback` |
+| **Login Start URL** | `https://<host>/api/auth/sso/login` | `https://<host>/renewals/api/auth/sso/login` |
+| **App Logout Route** | `https://<host>/api/auth/logout` (`post_logout_redirect_uri`: `https://<host>/login`) | `https://<host>/renewals/api/auth/logout` (`post_logout_redirect_uri`: `https://<host>/renewals/login`) |
+| **Microsoft Front-Channel Logout URI** | Not required | Not required |
+| **Client Type & Flow** | Server-side confidential web client (Authorization Code + PKCE `S256`) | Server-side confidential web client (Authorization Code + PKCE `S256`) |
+| **Permissions / Scopes Needed** | `openid`, `profile`, `email` (no Graph API calls) | `openid`, `profile`, `email` (no Graph API calls) |
+| **ID Token Claims Read** | `email`, `preferred_username`, `upn`, `name`, `oid`, `tid` (fallback `sub` for `oid`) | `email`, `preferred_username`, `upn`, `name`, `oid`, `tid` (fallback `sub` for `oid`) |
+
 ### Step 2: Generate Client Secret
 1. In your app registration, navigate to **Certificates & secrets > Client secrets**.
 2. Click **New client secret**, enter a description (e.g., `Renewals Production Secret`), and select an expiration (e.g., 180 or 365 days).
@@ -225,10 +240,9 @@ Mobileum Horizon supports Single Sign-On (SSO) via Microsoft Entra ID using Open
 4. Note the expiration date in `SSO_CLIENT_SECRET_EXPIRES=YYYY-MM-DD` so administrators receive advance expiration warnings.
 
 ### Step 3: Configure Token Claims & Permissions
-1. Navigate to **API permissions**:
-   - Verify `User.Read` (Delegated) is granted by default.
-2. In **Token configuration** (optional):
-   - Add optional claims `email`, `preferred_username`, and `upn` to ID tokens to ensure reliable email claim resolution.
+1. **Permissions needed**: Only standard OIDC scopes `openid`, `profile`, and `email` are requested at runtime; the backend makes **no Microsoft Graph API calls**.
+2. In **Token configuration** (recommended):
+   - Ensure ID tokens include `email`, `preferred_username`, `upn`, `name`, `oid`, and `tid` so email matching and `oid` identity binding work consistently.
 
 ### Step 4: Configure Production `.env`
 On your RHEL VM, edit `/opt/renewals/.env`:
@@ -241,13 +255,16 @@ SSO_ENABLED=true
 AZURE_TENANT_ID=00000000-0000-0000-0000-000000000000
 AZURE_CLIENT_ID=00000000-0000-0000-0000-000000000000
 AZURE_CLIENT_SECRET=your_entra_app_client_secret_here
-# Leave SSO_REDIRECT_URI empty to auto-resolve to https://<your-domain>/renewals/api/auth/sso/callback
-# (or set explicitly to match the Entra ID App Registration Redirect URI)
-SSO_REDIRECT_URI=https://<your-domain>/renewals/api/auth/sso/callback
-SSO_ALLOWED_DOMAINS=mobileum.com
+# Optional explicit redirect URI. AZURE_REDIRECT_URI is accepted as an alias of SSO_REDIRECT_URI
+# (SSO_REDIRECT_URI wins if both are set; leave both blank to derive APP_BASE_URL + /api/auth/sso/callback).
+SSO_REDIRECT_URI=
+AZURE_REDIRECT_URI=
+SSO_ALLOWED_DOMAINS=your-company.com
 SSO_EMAIL_CLAIM=email,preferred_username,upn
 SSO_LOCAL_LOGIN_ENABLED=true
-SSO_PASSWORD_LOGIN_FOR_USERS=false
+# Test mode: set true to keep username/password login available alongside Microsoft SSO during pilot testing.
+# Cutover to SSO-only: set false after verifying SSO logins and restart the service.
+SSO_PASSWORD_LOGIN_FOR_USERS=true
 SSO_CLIENT_SECRET_EXPIRES=2027-12-31
 ```
 

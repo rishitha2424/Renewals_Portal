@@ -196,8 +196,8 @@ def logout(response: Response, ctx: UserContext = Depends(get_user_context), db:
 
     microsoft_signout_url = None
     if settings.SSO_ENABLED and settings.AZURE_TENANT_ID:
-        base_app = (settings.APP_BASE_URL or "http://localhost:5173").rstrip("/")
-        encoded_redirect = urllib.parse.quote(f"{base_app}/login")
+        base_app = settings.effective_app_base_url
+        encoded_redirect = urllib.parse.quote(f"{base_app}/login", safe="")
         microsoft_signout_url = f"https://login.microsoftonline.com/{settings.AZURE_TENANT_ID}/oauth2/v2.0/logout?post_logout_redirect_uri={encoded_redirect}"
 
     return {

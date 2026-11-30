@@ -42,8 +42,23 @@ export default function Login() {
 
   const searchParams = new URLSearchParams(location.search)
   const isExpired = searchParams.get('expired') === '1'
+  const isSignedOut = searchParams.get('signed_out') === '1'
   const ssoError = searchParams.get('error')
   const ssoEmail = searchParams.get('email')
+
+  const [msSignoutUrl, setMsSignoutUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem('horizon_ms_signout_url')
+      if (saved && saved.startsWith('https://login.microsoftonline.com/')) {
+        setMsSignoutUrl(saved)
+      }
+      window.sessionStorage.removeItem('horizon_ms_signout_url')
+    } catch {
+      // Ignore storage errors
+    }
+  }, [location.search])
 
   // Fetch SSO public configuration on load
   useEffect(() => {
@@ -161,6 +176,25 @@ export default function Login() {
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
         <div className="bg-[var(--bg-card)] py-8 px-6 sm:px-10 shadow-xl rounded-2xl border border-[var(--border)] space-y-6">
+          {/* Signed Out & Optional Microsoft Sign-out Banner */}
+          {(isSignedOut || msSignoutUrl) && !localError && !authError && !friendlySsoError && (
+            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-800 dark:text-emerald-300 flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" />
+              <div className="space-y-1.5">
+                <span className="font-semibold block">Signed out of your application session.</span>
+                {msSignoutUrl && (
+                  <a
+                    href={msSignoutUrl}
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#00A4EF] hover:underline"
+                  >
+                    <span>Also sign out of your Microsoft session</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Expired Session Banner */}
           {isExpired && !localError && !authError && !friendlySsoError && (
             <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2.5">
@@ -223,7 +257,7 @@ export default function Login() {
                   </div>
                   <div className="relative flex justify-center text-xs">
                     <span className="px-2 bg-[var(--bg-card)] text-[var(--text-muted)] uppercase tracking-wider text-[10px] font-semibold">
-                      or continue with password
+                      or continue with password (test mode)
                     </span>
                   </div>
                 </div>

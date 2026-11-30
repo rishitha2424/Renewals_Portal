@@ -33,6 +33,8 @@ class User(Base):
     last_login: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_sso_login: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     sso_provider: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)  # 'entra_id'
+    sso_subject: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)  # Entra oid (fallback sub)
+    sso_tenant_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)  # Entra tid
     failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     lockout_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     is_owner: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # System owner cannot be deleted/demoted/disabled

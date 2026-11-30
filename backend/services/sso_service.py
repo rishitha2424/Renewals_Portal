@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional, Tuple, List
 import httpx
 from authlib.jose import JsonWebKey, jwt
 
-from backend.config import settings
+from backend.config import settings, mask_identifier
 
 log = logging.getLogger(__name__)
 
@@ -228,19 +228,23 @@ class SSOService:
         # 4. Enforce tenant ID claim (tid)
         token_tid = claims.get("tid")
         if tid and token_tid and token_tid.lower() != tid.lower():
-            raise ValueError(f"Tenant ID mismatch: token tid '{token_tid}' != configured tenant '{tid}'")
+            raise ValueError(
+                f"Tenant ID mismatch: token tid '{mask_identifier(token_tid)}' != configured tenant '{mask_identifier(tid)}'"
+            )
 
         # 5. Enforce audience (aud) matches Application (client) ID
         token_aud = claims.get("aud")
         if cid and token_aud != cid:
-            raise ValueError(f"Audience mismatch: token aud '{token_aud}' != configured client_id '{cid}'")
+            raise ValueError(
+                f"Audience mismatch: token aud '{mask_identifier(str(token_aud or ''))}' != configured client_id '{mask_identifier(cid)}'"
+            )
 
         # 6. Enforce issuer (iss) matches Microsoft tenant v2.0 endpoint
         token_iss = claims.get("iss", "")
         expected_iss_v2 = f"https://login.microsoftonline.com/{tid}/v2.0"
         expected_iss_v1 = f"https://sts.windows.net/{tid}/"
         if tid and not (token_iss == expected_iss_v2 or token_iss == expected_iss_v1):
-            raise ValueError(f"Issuer mismatch: token iss '{token_iss}' does not match tenant '{tid}'")
+            raise ValueError("Issuer mismatch: token iss does not match configured tenant")
 
         # 7. Enforce nonce match if nonce was generated in login step
         if expected_nonce:
@@ -304,11 +308,15 @@ class SSOService:
         endpoints are reachable from this server.
         """
         tid = tenant_id or settings.AZURE_TENANT_ID
+        masked_tid = mask_identifier(tid) or "(not configured)"
         if not tid:
             return {
+                "status": "error",
                 "reachable": False,
                 "latency_ms": 0,
                 "tenant_id": "(not configured)",
+                "keys_found": 0,
+                "key_count": 0,
                 "detail": "AZURE_TENANT_ID is not configured in .env",
             }
 
@@ -327,31 +335,42 @@ class SSOService:
 
                 key_count = len(keys_data.get("keys", []))
                 return {
+                    "status": "ok",
                     "reachable": True,
                     "latency_ms": latency_ms,
-                    "tenant_id": tid,
+                    "tenant_id": masked_tid,
+                    "keys_found": key_count,
                     "key_count": key_count,
                     "detail": f"Successfully connected to Microsoft Entra ID. {key_count} active signing keys retrieved ({latency_ms}ms).",
                 }
         except httpx.ConnectError:
             return {
+                "status": "error",
                 "reachable": False,
                 "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
-                "tenant_id": tid,
+                "tenant_id": masked_tid,
+                "keys_found": 0,
+                "key_count": 0,
                 "detail": "Network connection error: Unable to reach login.microsoftonline.com. Check VM DNS and firewall egress on port 443.",
             }
         except httpx.TimeoutException:
             return {
+                "status": "error",
                 "reachable": False,
                 "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
-                "tenant_id": tid,
+                "tenant_id": masked_tid,
+                "keys_found": 0,
+                "key_count": 0,
                 "detail": "Connection timed out connecting to login.microsoftonline.com after 15 seconds.",
             }
         except Exception as exc:
             return {
+                "status": "error",
                 "reachable": False,
                 "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
-                "tenant_id": tid,
+                "tenant_id": masked_tid,
+                "keys_found": 0,
+                "key_count": 0,
                 "detail": f"Microsoft SSO connection test failed: {exc}",
             }
 

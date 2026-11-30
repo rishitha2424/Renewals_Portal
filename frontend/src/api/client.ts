@@ -921,7 +921,7 @@ export const authLogin = async (email: string, password: string, remember_me = t
   return res.data
 }
 
-export const authLogout = async () => {
+export const authLogout = async (): Promise<{ status: string; microsoft_signout_url?: string | null }> => {
   const res = await api.post('/auth/logout')
   return res.data
 }
@@ -979,6 +979,11 @@ export interface AdminUserItem {
   status: 'active' | 'invited' | 'disabled' | 'pending_email'
   must_change_password: boolean
   last_login?: string
+  last_sso_login?: string | null
+  sso_provider?: string | null
+  sso_linked?: boolean
+  sso_subject_masked?: string | null
+  sso_tenant_masked?: string | null
   created_at?: string
   aliases: string[]
 }
@@ -1022,6 +1027,11 @@ export const toggleAdminUserStatus = async (userId: string, status: 'active' | '
 
 export const deleteAdminUser = async (userId: string) => {
   const res = await api.delete(`/admin/users/${userId}`)
+  return res.data
+}
+
+export const resetUserSSOLink = async (userId: string): Promise<{ status: string; user_id: string; email: string; sso_linked: boolean }> => {
+  const res = await api.post(`/admin/users/${userId}/reset-sso-link`)
   return res.data
 }
 
@@ -1526,13 +1536,31 @@ export interface SSOPublicConfig {
   sso_enabled: boolean
   sso_local_login_enabled: boolean
   sso_password_login_for_users: boolean
+  test_mode?: boolean
   provider_name: string
   button_label: string
   login_url: string
+  allowed_domains?: string[]
+  redirect_uri?: string
+}
+
+export interface SSOUrlReadout {
+  redirect_uri: string
+  redirect_uri_source: string
+  login_start_url: string
+  app_logout_route: string
+  post_logout_redirect_uri: string
+  front_channel_logout_uri: string
+  claims_read: string[]
+  oid_fallback_claim: string
+  client_type: string
+  permissions_needed: string[]
+  graph_api_calls: boolean
 }
 
 export interface SSOAdminDiagnostics {
   sso_enabled: boolean
+  test_mode?: boolean
   tenant_id: string
   client_id: string
   client_secret_configured: boolean
@@ -1542,6 +1570,7 @@ export interface SSOAdminDiagnostics {
   email_claim: string
   local_login_enabled: boolean
   password_login_for_users: boolean
+  urls?: SSOUrlReadout
 }
 
 export interface SSOAccessRequestItem {
