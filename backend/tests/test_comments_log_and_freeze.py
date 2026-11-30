@@ -194,11 +194,13 @@ def test_comments_log_and_diagnostics_report_missing_migration_clearly():
         command.upgrade(cfg, "0012")
 
         eng = create_engine(url, connect_args={"check_same_thread": False})
-        # Add only users SSO columns to isolate 0013 comments columns/tables missing
+        # Add users SSO columns to isolate 0013 comments columns/tables missing
         from sqlalchemy import text
         with eng.begin() as conn:
             conn.execute(text("ALTER TABLE users ADD COLUMN last_sso_login DATETIME"))
             conn.execute(text("ALTER TABLE users ADD COLUMN sso_provider VARCHAR(64)"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN sso_subject VARCHAR(256)"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN sso_tenant_id VARCHAR(128)"))
 
         status_info = check_schema_health(eng, check_alembic=True)
         assert status_info["needs_migration"] is True

@@ -29,6 +29,7 @@ import {
   FileText,
   History,
   AlertTriangle,
+  MoreHorizontal,
 } from 'lucide-react'
 import {
   getExplorerColumns,
@@ -229,8 +230,26 @@ export default function Opportunities() {
   const [showAddColsModal, setShowAddColsModal] = useState<boolean>(false)
   const [showChangeLogModal, setShowChangeLogModal] = useState<boolean>(false)
   const [downloadMenuOpen, setDownloadMenuOpen] = useState<boolean>(false)
+  const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false)
   const [isDownloading, setIsDownloading] = useState<boolean>(false)
   const downloadMenuRef = useRef<HTMLDivElement>(null)
+  const moreMenuRef = useRef<HTMLDivElement>(null)
+  const [showAllPeriods, setShowAllPeriods] = useState<boolean>(false)
+  const [showAllRegions, setShowAllRegions] = useState<boolean>(false)
+  const [showAllBUs, setShowAllBUs] = useState<boolean>(false)
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target as Node)) {
+        setDownloadMenuOpen(false)
+      }
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   // Header column menu actions
   const [deletingHeaderCol, setDeletingHeaderCol] = useState<CustomColumnItem | null>(null)
@@ -669,18 +688,18 @@ export default function Opportunities() {
       <SectionNav sections={explorerSections} />
 
       {/* ── Top Header Strip ─────────────────────────────────────────────── */}
-      <div id="explorer-header" className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-[var(--border)] scroll-mt-24">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-black text-[var(--text-primary)]">Data Explorer</h1>
-            <span className="text-xs px-2.5 py-1 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 font-semibold border border-teal-500/20">
+      <div id="explorer-header" className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-3 border-b border-[var(--border)] scroll-mt-24">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-black text-[var(--text-primary)] whitespace-nowrap">Data Explorer</h1>
+            <span className="text-xs px-2.5 py-0.5 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 font-semibold border border-teal-500/20 whitespace-nowrap">
               Full Excel View
             </span>
             {/* Reconciliation Badge */}
             <button
               type="button"
               onClick={() => setShowReconcileModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors whitespace-nowrap"
               id="explorer-reconcile-badge"
               title="Click to view reconciliation with raw Excel Renewals scope"
             >
@@ -695,11 +714,11 @@ export default function Opportunities() {
           </p>
         </div>
 
-        {/* Top Action Buttons: Search, Column Picker, Filter Builder, Manage Columns, Export */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Single-row Desktop Action Controls */}
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
           {/* Quick Search across deals & custom columns */}
-          <div className="flex items-center gap-1.5 bg-[var(--bg-card)] border border-[var(--border)] rounded-xl px-2.5 py-1.5 text-xs">
-            <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+          <div className="h-9 flex items-center gap-1.5 bg-[var(--bg-card)] border border-[var(--border)] rounded-lg px-2.5 text-xs">
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
             <input
               type="text"
               placeholder="Search deals..."
@@ -708,7 +727,7 @@ export default function Opportunities() {
                 setDealSearchQuery(e.target.value)
                 setPage(1)
               }}
-              className="bg-transparent text-xs text-[var(--text-primary)] outline-none w-36 sm:w-48 placeholder:text-[var(--text-muted)]"
+              className="bg-transparent text-xs text-[var(--text-primary)] outline-none w-36 xl:w-44 placeholder:text-[var(--text-muted)]"
               id="explorer-deals-search-input"
             />
             {dealSearchQuery && (
@@ -717,76 +736,52 @@ export default function Opportunities() {
                 onClick={() => setDealSearchQuery('')}
                 className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          {/* + Add custom column button (Admin only opens dialog, non-admin disabled with tooltip) */}
+          {/* + Add custom column button */}
           <button
             type="button"
             disabled={!isAdmin}
             onClick={() => setShowAddColsModal(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition-all disabled:opacity-40 disabled:hover:bg-teal-500/10 disabled:cursor-not-allowed"
+            className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition-all disabled:opacity-40 disabled:hover:bg-teal-500/10 disabled:cursor-not-allowed whitespace-nowrap"
             title={isAdmin ? 'Add custom column' : 'Sign in as admin to add custom column'}
             id="explorer-add-columns-btn"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add custom column</span>
-          </button>
-
-          {/* Manage custom columns (Admin only) */}
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowManageCols(true)}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 transition-all"
-              id="explorer-manage-columns-btn"
-              title="Add, edit, reorder or delete custom columns & notes"
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Manage custom columns</span>
-            </button>
-          )}
-
-          {/* Audit Log */}
-          <button
-            type="button"
-            onClick={() => setShowChangeLogModal(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition-all cursor-pointer"
-            id="explorer-change-log-btn"
-            title="Audit log of deal comments, additions, and field edits"
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>Audit Log</span>
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>Add column</span>
           </button>
 
           {/* Column Picker Button */}
           <button
             type="button"
             onClick={() => setShowColPicker(!showColPicker)}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${showColPicker
+            className={`h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap ${showColPicker
                 ? 'bg-teal-500/10 border-teal-500 text-teal-600 dark:text-teal-400'
                 : 'bg-[var(--bg-card)] border-[var(--border)] text-[var(--text-secondary)] hover:border-teal-500/40'
               }`}
+            title="Show / hide columns"
             id="explorer-columns-btn"
           >
-            <Columns className="w-3.5 h-3.5" />
-            <span>Show / hide columns ({visibleColNames.length}/{allColumns.length})</span>
+            <Columns className="w-3.5 h-3.5 shrink-0" />
+            <span>Columns ({visibleColNames.length}/{allColumns.length})</span>
           </button>
 
           {/* Filter Builder Toggle */}
           <button
             type="button"
             onClick={() => setShowFilterBuilder(!showFilterBuilder)}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${showFilterBuilder || filters.length > 0
+            className={`h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap ${showFilterBuilder || filters.length > 0
                 ? 'bg-[#12284C] text-white border-[#12284C]'
                 : 'bg-[var(--bg-card)] border-[var(--border)] text-[var(--text-secondary)] hover:border-slate-400'
               }`}
+            title="Advanced Filter Builder"
             id="explorer-filter-builder-btn"
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Filter Builder {filters.length > 0 && `(${filters.length})`}</span>
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <span>Filter Builder{filters.length > 0 ? ` (${filters.length})` : ''}</span>
           </button>
 
           {/* ONE Unified Download Button with Dropdown Menu */}
@@ -795,22 +790,22 @@ export default function Opportunities() {
               type="button"
               onClick={() => setDownloadMenuOpen(!downloadMenuOpen)}
               disabled={isDownloading}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-all disabled:opacity-50"
+              className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-all disabled:opacity-50 whitespace-nowrap"
               id="explorer-download-menu-btn"
-              title="Download snapshot data as Excel or CSV"
+              title="Download table as Excel or CSV"
             >
               {isDownloading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               ) : (
-                <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               )}
-              <span>Download table (Excel)</span>
-              <ChevronDown className="w-3 h-3 ml-0.5 opacity-70" />
+              <span>Download table</span>
+              <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
             </button>
 
             {downloadMenuOpen && (
               <div className="absolute right-0 top-full mt-1.5 w-64 rounded-xl bg-white dark:bg-slate-800 shadow-2xl border border-slate-200 dark:border-slate-700 py-1.5 z-50 text-xs font-normal animate-in fade-in-50">
-                <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Excel (.xlsx)
                 </div>
                 <button
@@ -819,7 +814,7 @@ export default function Opportunities() {
                   className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/60 flex items-center justify-between text-slate-800 dark:text-slate-200"
                 >
                   <span className="font-medium">All Rows of Snapshot</span>
-                  <span className="text-[10px] text-slate-400">({totalCount})</span>
+                  <span className="text-xs text-slate-400">({totalCount})</span>
                 </button>
                 <button
                   type="button"
@@ -827,12 +822,12 @@ export default function Opportunities() {
                   className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/60 flex items-center justify-between text-slate-800 dark:text-slate-200"
                 >
                   <span className="font-medium">Filtered Rows Only</span>
-                  <span className="text-[10px] text-slate-400">({filteredRows.length})</span>
+                  <span className="text-xs text-slate-400">({filteredRows.length})</span>
                 </button>
 
                 <div className="h-px bg-slate-100 dark:bg-slate-700 my-1" />
 
-                <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   CSV (.csv)
                 </div>
                 <button
@@ -841,7 +836,7 @@ export default function Opportunities() {
                   className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/60 flex items-center justify-between text-slate-800 dark:text-slate-200"
                 >
                   <span className="font-medium">All Rows of Snapshot</span>
-                  <span className="text-[10px] text-slate-400">({totalCount})</span>
+                  <span className="text-xs text-slate-400">({totalCount})</span>
                 </button>
                 <button
                   type="button"
@@ -849,8 +844,53 @@ export default function Opportunities() {
                   className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/60 flex items-center justify-between text-slate-800 dark:text-slate-200"
                 >
                   <span className="font-medium">Filtered Rows Only</span>
-                  <span className="text-[10px] text-slate-400">({filteredRows.length})</span>
+                  <span className="text-xs text-slate-400">({filteredRows.length})</span>
                 </button>
+              </div>
+            )}
+          </div>
+
+          {/* More Menu (Audit Log & Manage custom columns) */}
+          <div className="relative inline-block text-left" ref={moreMenuRef}>
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen(!moreMenuOpen)}
+              className="h-9 inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-slate-400 transition-all whitespace-nowrap"
+              id="explorer-more-menu-btn"
+              title="More actions (Audit Log, Manage custom columns)"
+            >
+              <MoreHorizontal className="w-4 h-4 shrink-0" />
+              <span>More</span>
+            </button>
+
+            {moreMenuOpen && (
+              <div className="absolute right-0 top-full mt-1.5 w-56 rounded-xl bg-white dark:bg-slate-800 shadow-2xl border border-slate-200 dark:border-slate-700 py-1.5 z-50 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false)
+                    setShowChangeLogModal(true)
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/60 flex items-center gap-2 text-indigo-700 dark:text-indigo-300"
+                  id="explorer-change-log-btn"
+                >
+                  <History className="w-3.5 h-3.5 shrink-0" />
+                  <span>Audit Log</span>
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false)
+                      setShowManageCols(true)
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/60 flex items-center gap-2 text-purple-700 dark:text-purple-300"
+                    id="explorer-manage-columns-btn"
+                  >
+                    <Sliders className="w-3.5 h-3.5 shrink-0" />
+                    <span>Manage custom columns</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -859,21 +899,43 @@ export default function Opportunities() {
 
       <ExcludedTypesNote excluded={rowsResp?.other_types_excluded} />
 
-      {/* ── Quick Filter Row (Chips with Row Counts) ─────────────────────── */}
-      <Card id="explorer-quick-filters" padding="sm" className="space-y-3 scroll-mt-24">
-        {/* Quick Filters Header & Collapse Toggle */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+      {/* ── Quick Filter Row (Structured Grid Layout) ────────────────────── */}
+      <Card id="explorer-quick-filters" padding="sm" className="space-y-2.5 scroll-mt-24">
+        {/* Quick Filters Header & Active Summary + Clear all */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)]">
               Quick Filters
             </span>
             {activeChipsCount > 0 && (
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-[#00A3AD]/10 text-[#00A3AD] border border-[#00A3AD]/20">
+              <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-[#00A3AD]/10 text-[#00A3AD] border border-[#00A3AD]/20">
                 {activeChipsCount} active
               </span>
             )}
+            {activeChipsCount > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                {selectedSalesTypes.length > 0 && <span className="px-2 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)]">Sales: {selectedSalesTypes.join(', ')}</span>}
+                {selectedFiscalPeriods.length > 0 && <span className="px-2 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)]">Period: {selectedFiscalPeriods.join(', ')}</span>}
+                {selectedForecastCats.length > 0 && <span className="px-2 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)]">Forecast: {selectedForecastCats.join(', ')}</span>}
+                {selectedApprovals.length > 0 && <span className="px-2 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)]">Approval: {selectedApprovals.join(', ')}</span>}
+                {selectedRegions.length > 0 && <span className="px-2 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)]">Region: {selectedRegions.join(', ')}</span>}
+                {selectedBUs.length > 0 && <span className="px-2 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)]">BU: {selectedBUs.join(', ')}</span>}
+                {includeDeletedLost && <span className="px-2 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)]">Deleted & Lost included</span>}
+              </div>
+            )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            {activeChipsCount > 0 && (
+              <button
+                type="button"
+                onClick={handleClearAllFilters}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-md font-semibold border border-rose-500/20 transition-colors"
+                id="explorer-clear-all-filters-btn"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Clear all</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsFiltersCollapsed((prev) => !prev)}
@@ -892,97 +954,87 @@ export default function Opportunities() {
                 </>
               )}
             </button>
-            {activeChipsCount > 0 && (
-              <button
-                type="button"
-                onClick={handleClearAllFilters}
-                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 rounded-md font-medium transition-colors"
-                id="explorer-clear-all-filters-btn"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset</span>
-              </button>
-            )}
           </div>
         </div>
 
-        {/* Quick Filter Body (Hidden if collapsed) */}
+        {/* Quick Filter Body (Structured Grid Rows) */}
         {!isFiltersCollapsed && (
-          <div className="space-y-3 pt-1 border-t border-[var(--border)]">
-            {/* Row 1: Sales Type & Include Deleted/Lost */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--text-muted)] min-w-[70px]">
-                Sales Type:
+          <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] text-xs">
+            {/* Row 1: Sales Type + Include Deleted & Lost */}
+            <div className="py-2 flex flex-col sm:flex-row sm:items-center gap-2">
+              <span className="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)] w-28 shrink-0">
+                Sales Type
               </span>
-              <div className="flex flex-wrap gap-1.5 items-center">
-                {(quickFiltersData?.sales_types || []).map((st: any) => {
-                  const active = selectedSalesTypes.includes(st.name)
-                  return (
-                    <button
-                      key={st.name}
-                      type="button"
-                      onClick={() => toggleQuickFilter(selectedSalesTypes, setSelectedSalesTypes, st.name)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${active
-                          ? 'bg-[#12284C] text-white border-[#12284C] shadow-sm'
-                          : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--bg-card)]'
-                        }`}
-                      id={`quick-filter-st-${st.name.replace(/\s+/g, '-').toLowerCase()}`}
-                    >
-                      {st.name} <span className="opacity-70 ml-1">({st.count})</span>
-                    </button>
-                  )
-                })}
+              <div className="flex-1 flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(quickFiltersData?.sales_types || []).map((st: any) => {
+                    const active = selectedSalesTypes.includes(st.name)
+                    return (
+                      <button
+                        key={st.name}
+                        type="button"
+                        onClick={() => toggleQuickFilter(selectedSalesTypes, setSelectedSalesTypes, st.name)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all whitespace-nowrap ${active
+                            ? 'bg-[#12284C] text-white border-[#12284C] shadow-xs'
+                            : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--bg-card)]'
+                          }`}
+                        id={`quick-filter-st-${st.name.replace(/\s+/g, '-').toLowerCase()}`}
+                      >
+                        {st.name} <span className="opacity-70 ml-1">({st.count})</span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <label className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] select-none shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={includeDeletedLost}
+                    onChange={(e) => {
+                      setIncludeDeletedLost(e.target.checked)
+                      setPage(1)
+                    }}
+                    className="rounded border-[var(--border)] text-[#00A3AD] focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                    id="explorer-toggle-deleted-lost"
+                  />
+                  <span>Include Deleted & Lost</span>
+                </label>
               </div>
-
-              <div className="h-4 w-px bg-[var(--border)] mx-1 hidden sm:block" />
-
-              {/* Include Deleted & Lost toggle (ON by default) */}
-              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] select-none">
-                <input
-                  type="checkbox"
-                  checked={includeDeletedLost}
-                  onChange={(e) => {
-                    setIncludeDeletedLost(e.target.checked)
-                    setPage(1)
-                  }}
-                  className="rounded border-[var(--border)] text-[#00A3AD] focus:ring-0 w-3.5 h-3.5 cursor-pointer"
-                  id="explorer-toggle-deleted-lost"
-                />
-                <span>Include Deleted & Lost</span>
-              </label>
             </div>
 
-            {/* Row 2: Fiscal Period Chips (All periods, chronologically sorted, search if >12) */}
-            {quickFiltersData?.fiscal_periods && quickFiltersData.fiscal_periods.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 text-xs pt-1 border-t border-[var(--border)]">
-                <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--text-muted)] min-w-[70px]">
-                  Period:
-                </span>
-                {quickFiltersData.fiscal_periods.length > 12 && (
-                  <input
-                    type="text"
-                    placeholder="Search period..."
-                    value={periodFilterSearch}
-                    onChange={(e) => setPeriodFilterSearch(e.target.value)}
-                    className="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-xs text-[var(--text-primary)] w-28 focus:outline-none"
-                  />
-                )}
-                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                  {quickFiltersData.fiscal_periods
-                    .filter((fp: any) =>
-                      !periodFilterSearch || fp.name.toLowerCase().includes(periodFilterSearch.toLowerCase())
-                    )
-                    .map((fp: any) => {
+            {/* Row 2: Period */}
+            {quickFiltersData?.fiscal_periods && quickFiltersData.fiscal_periods.length > 0 && (() => {
+              const filteredPeriods = quickFiltersData.fiscal_periods.filter((fp: any) =>
+                !periodFilterSearch || fp.name.toLowerCase().includes(periodFilterSearch.toLowerCase())
+              )
+              const hasMorePeriods = filteredPeriods.length > 7
+              const visiblePeriods = (hasMorePeriods && !showAllPeriods && !periodFilterSearch)
+                ? filteredPeriods.slice(0, 7)
+                : filteredPeriods
+
+              return (
+                <div className="py-2 flex flex-col sm:flex-row sm:items-center gap-2">
+                  <span className="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)] w-28 shrink-0">
+                    Period
+                  </span>
+                  <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0">
+                    {quickFiltersData.fiscal_periods.length > 12 && (
+                      <input
+                        type="text"
+                        placeholder="Search period..."
+                        value={periodFilterSearch}
+                        onChange={(e) => setPeriodFilterSearch(e.target.value)}
+                        className="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] text-xs text-[var(--text-primary)] w-28 focus:outline-none"
+                      />
+                    )}
+                    {visiblePeriods.map((fp: any) => {
                       const active = selectedFiscalPeriods.includes(fp.name)
                       return (
                         <button
                           key={fp.name}
                           type="button"
-                          onClick={() =>
-                            toggleQuickFilter(selectedFiscalPeriods, setSelectedFiscalPeriods, fp.name)
-                          }
-                          className={`px-2 py-0.5 rounded text-xs font-medium border transition-all ${active
-                              ? 'bg-[#00A3AD] text-white border-[#00A3AD]'
+                          onClick={() => toggleQuickFilter(selectedFiscalPeriods, setSelectedFiscalPeriods, fp.name)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all whitespace-nowrap ${active
+                              ? 'bg-[#00A3AD] text-white border-[#00A3AD] shadow-xs'
                               : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--bg-card)]'
                             }`}
                           id={`quick-filter-period-${fp.name.toLowerCase()}`}
@@ -991,138 +1043,173 @@ export default function Opportunities() {
                         </button>
                       )
                     })}
+                    {hasMorePeriods && !periodFilterSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllPeriods(v => !v)}
+                        className="px-2 py-1 rounded-md text-xs font-semibold text-[#00A3AD] hover:underline whitespace-nowrap"
+                      >
+                        {showAllPeriods ? 'Show less' : `Show all (${filteredPeriods.length})`}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )
+            })()}
 
-            {/* Row 3: Forecast Category & Approval Status */}
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs pt-1 border-t border-[var(--border)]">
-              {/* Forecast Categories */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--text-muted)] min-w-[70px]">
-                  Forecast:
-                </span>
+            {/* Row 3: Forecast */}
+            <div className="py-2 flex flex-col sm:flex-row sm:items-center gap-2">
+              <span className="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)] w-28 shrink-0">
+                Forecast
+              </span>
+              <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0">
                 {(quickFiltersData?.forecast_categories || []).map((fc: any) => {
                   const active = selectedForecastCats.includes(fc.name)
                   return (
                     <button
                       key={fc.name}
                       type="button"
-                      onClick={() =>
-                        toggleQuickFilter(selectedForecastCats, setSelectedForecastCats, fc.name)
-                      }
-                      className={`px-2 py-0.5 rounded text-xs font-medium border transition-all ${active
-                          ? 'bg-[#12284C] text-white border-[#12284C]'
+                      onClick={() => toggleQuickFilter(selectedForecastCats, setSelectedForecastCats, fc.name)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all whitespace-nowrap ${active
+                          ? 'bg-[#12284C] text-white border-[#12284C] shadow-xs'
                           : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--bg-card)]'
                         }`}
                       id={`quick-filter-fc-${fc.name.toLowerCase()}`}
                     >
-                      {fc.name} ({fc.count})
+                      {fc.name} <span className="opacity-70 ml-0.5">({fc.count})</span>
                     </button>
                   )
                 })}
               </div>
+            </div>
 
-              {/* Approval Status */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--text-muted)] min-w-[70px]">
-                  Approval:
-                </span>
+            {/* Row 4: Approval */}
+            <div className="py-2 flex flex-col sm:flex-row sm:items-center gap-2">
+              <span className="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)] w-28 shrink-0">
+                Approval
+              </span>
+              <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0">
                 {(quickFiltersData?.approval_statuses || []).map((app: any) => {
                   const active = selectedApprovals.includes(app.name)
                   return (
                     <button
                       key={app.name}
                       type="button"
-                      onClick={() =>
-                        toggleQuickFilter(selectedApprovals, setSelectedApprovals, app.name)
-                      }
-                      className={`px-2 py-0.5 rounded text-xs font-medium border transition-all ${active
-                          ? 'bg-amber-600 text-white border-amber-600'
+                      onClick={() => toggleQuickFilter(selectedApprovals, setSelectedApprovals, app.name)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all whitespace-nowrap ${active
+                          ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
                           : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--bg-card)]'
                         }`}
                       id={`quick-filter-app-${app.name.toLowerCase().replace(/\s+/g, '-')}`}
                     >
-                      {app.name} ({app.count})
+                      {app.name} <span className="opacity-70 ml-0.5">({app.count})</span>
                     </button>
                   )
                 })}
               </div>
             </div>
 
-            {/* Row 4: Region */}
-            <div className="flex flex-wrap items-center gap-1.5 text-xs pt-1 border-t border-[var(--border)]">
-              <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--text-muted)] min-w-[70px]">
-                Region:
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {(quickFiltersData?.regions || []).map((reg: any) => {
-                  const active = selectedRegions.includes(reg.name)
-                  return (
-                    <button
-                      key={reg.name}
-                      type="button"
-                      onClick={() =>
-                        toggleQuickFilter(selectedRegions, setSelectedRegions, reg.name)
-                      }
-                      className={`px-2 py-0.5 rounded text-xs font-medium border transition-all ${active
-                          ? 'bg-[#12284C] text-white border-[#12284C]'
-                          : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--bg-card)]'
-                        }`}
-                      id={`quick-filter-reg-${reg.name.toLowerCase().replace(/\s+/g, '-')}`}
-                    >
-                      {reg.name} ({reg.count})
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            {/* Row 5: Business Unit */}
-            <div className="space-y-1 pt-1 border-t border-[var(--border)]">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--text-muted)] min-w-[70px]">
-                  BU:
-                </span>
-                {(quickFiltersData?.business_units || []).length > 12 && (
-                  <input
-                    type="text"
-                    placeholder="Search BU..."
-                    value={buFilterSearch}
-                    onChange={(e) => setBuFilterSearch(e.target.value)}
-                    className="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-xs text-[var(--text-primary)] w-24 focus:outline-none"
-                  />
-                )}
-                <div className="flex flex-wrap gap-1.5">
-                  {(quickFiltersData?.business_units || [])
-                    .filter((bu: any) =>
-                      !buFilterSearch || bu.name.toLowerCase().includes(buFilterSearch.toLowerCase())
-                    )
-                    .map((bu: any) => {
-                      const active = selectedBUs.includes(bu.name)
+            {/* Row 5: Region */}
+            {(() => {
+              const regs = quickFiltersData?.regions || []
+              const hasMoreRegs = regs.length > 7
+              const visibleRegs = hasMoreRegs && !showAllRegions ? regs.slice(0, 7) : regs
+              return (
+                <div className="py-2 flex flex-col sm:flex-row sm:items-center gap-2">
+                  <span className="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)] w-28 shrink-0">
+                    Region
+                  </span>
+                  <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0">
+                    {visibleRegs.map((reg: any) => {
+                      const active = selectedRegions.includes(reg.name)
                       return (
                         <button
-                          key={bu.name}
+                          key={reg.name}
                           type="button"
-                          onClick={() =>
-                            toggleQuickFilter(selectedBUs, setSelectedBUs, bu.name)
-                          }
-                          className={`px-2 py-0.5 rounded text-xs font-medium border transition-all ${active
-                              ? 'bg-purple-600 text-white border-purple-600'
+                          onClick={() => toggleQuickFilter(selectedRegions, setSelectedRegions, reg.name)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all whitespace-nowrap ${active
+                              ? 'bg-[#12284C] text-white border-[#12284C] shadow-xs'
                               : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--bg-card)]'
                             }`}
-                          id={`quick-filter-bu-${bu.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                          id={`quick-filter-reg-${reg.name.toLowerCase().replace(/\s+/g, '-')}`}
                         >
-                          {bu.name} ({bu.count})
+                          {reg.name} <span className="opacity-70 ml-0.5">({reg.count})</span>
                         </button>
                       )
                     })}
+                    {hasMoreRegs && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllRegions(v => !v)}
+                        className="px-2 py-1 rounded-md text-xs font-semibold text-[#00A3AD] hover:underline whitespace-nowrap"
+                      >
+                        {showAllRegions ? 'Show less' : `Show all (${regs.length})`}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <p className="text-[10px] text-[var(--text-muted)] italic pl-[76px]">
-                As stored in the Excel
-              </p>
-            </div>
+              )
+            })()}
+
+            {/* Row 6: BU */}
+            {(() => {
+              const filteredBUs = (quickFiltersData?.business_units || []).filter((bu: any) =>
+                !buFilterSearch || bu.name.toLowerCase().includes(buFilterSearch.toLowerCase())
+              )
+              const hasMoreBUs = filteredBUs.length > 7
+              const visibleBUs = (hasMoreBUs && !showAllBUs && !buFilterSearch)
+                ? filteredBUs.slice(0, 7)
+                : filteredBUs
+              return (
+                <div className="py-2 flex flex-col sm:flex-row sm:items-start gap-2">
+                  <span className="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)] w-28 shrink-0 pt-1">
+                    BU
+                  </span>
+                  <div className="flex-1 space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(quickFiltersData?.business_units || []).length > 12 && (
+                        <input
+                          type="text"
+                          placeholder="Search BU..."
+                          value={buFilterSearch}
+                          onChange={(e) => setBuFilterSearch(e.target.value)}
+                          className="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] text-xs text-[var(--text-primary)] w-28 focus:outline-none"
+                        />
+                      )}
+                      {visibleBUs.map((bu: any) => {
+                        const active = selectedBUs.includes(bu.name)
+                        return (
+                          <button
+                            key={bu.name}
+                            type="button"
+                            onClick={() => toggleQuickFilter(selectedBUs, setSelectedBUs, bu.name)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all whitespace-nowrap ${active
+                                ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
+                                : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--bg-card)]'
+                              }`}
+                            id={`quick-filter-bu-${bu.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                          >
+                            {bu.name} <span className="opacity-70 ml-0.5">({bu.count})</span>
+                          </button>
+                        )
+                      })}
+                      {hasMoreBUs && !buFilterSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllBUs(v => !v)}
+                          className="px-2 py-1 rounded-md text-xs font-semibold text-[#00A3AD] hover:underline whitespace-nowrap"
+                        >
+                          {showAllBUs ? 'Show less' : `Show all (${filteredBUs.length})`}
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)] italic">
+                      As stored in the Excel
+                    </p>
+                  </div>
+                </div>
+              )
+            })()}
           </div>
         )}
       </Card>
@@ -1487,7 +1574,7 @@ export default function Opportunities() {
       {/* ── Virtualised / Sticky Header Table ────────────────────────────── */}
       <Card id="explorer-table" padding="none" className="overflow-hidden border-[var(--border)] shadow-sm scroll-mt-24">
         <div className="overflow-x-auto max-h-[600px] overflow-y-auto relative" id="explorer-table-container">
-          <table className="data-table w-full text-xs text-left border-collapse">
+          <table className="data-table min-w-max w-full text-xs text-left border-collapse">
             {/* Sticky Header */}
             <thead className="sticky top-0 bg-[var(--bg-secondary)] z-20 shadow-sm border-b border-[var(--border)]">
               <tr>

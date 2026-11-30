@@ -38,10 +38,10 @@ import SectionNav from '@/components/common/SectionNav'
 import ExcludedTypesNote from '@/components/common/ExcludedTypesNote'
 import Tile from '@/components/common/Tile'
 import { getRegionColor, CONCEPT_COLORS } from '@/design/conceptColors'
+import { FORECAST_COLORS } from '@/design/tokens'
 import CardRow from '@/components/common/CardRow'
 import ScrollList from '@/components/common/ScrollList'
 import InsightCard from '@/components/common/InsightCard'
-import ChartCard from '@/components/common/ChartCard'
 import { getRegionsMatrixInsights, getRegionDeepDiveInsights } from '@/insights/generators'
 
 const cn = (...classes: (string | undefined | null | false)[]) => classes.filter(Boolean).join(' ')
@@ -147,6 +147,18 @@ function RegionsContent() {
       } else if (sortCol === 'delta_lastweek') {
         vA = a?.delta_lastweek?.acv ?? 0
         vB = b?.delta_lastweek?.acv ?? 0
+      } else if (sortCol === 'approved_count') {
+        vA = a?.approval?.Approved?.count ?? 0
+        vB = b?.approval?.Approved?.count ?? 0
+      } else if (sortCol === 'pending_approval_count') {
+        vA = a?.approval?.['Pending Approval']?.count ?? 0
+        vB = b?.approval?.['Pending Approval']?.count ?? 0
+      } else if (sortCol === 'pending_proposal_acv') {
+        vA = a?.approval?.['Not submitted']?.acv ?? 0
+        vB = b?.approval?.['Not submitted']?.acv ?? 0
+      } else if (sortCol === 'pending_proposal_count') {
+        vA = a?.approval?.['Not submitted']?.count ?? 0
+        vB = b?.approval?.['Not submitted']?.count ?? 0
       }
       if (typeof vA === 'string' || typeof vB === 'string') {
         return sortDir === 'asc' 
@@ -176,6 +188,7 @@ function RegionsContent() {
       list.push({ id: 'regions-deep-dive', title: `${selectedRegion} Deep Dive` })
     }
     if (summary?.regions && summary.regions.length > 0) {
+      list.push({ id: 'regions-matrix-section', title: 'Region Matrix' })
       list.push({ id: 'regions-matrix', title: 'Comparison Matrix' })
     }
     return list
@@ -211,11 +224,11 @@ function RegionsContent() {
     setModalOpen(true)
   }
 
-  const renderDelta = (countDelta?: number | null, acvDelta?: number | null, isLastWeek: boolean = false) => {
-    const label = isLastWeek ? 'vs last week' : 'vs yesterday'
+  const renderDelta = (countDelta?: number | null, acvDelta?: number | null, isLastWeek: boolean = false, compact: boolean = false) => {
+    const label = compact ? (isLastWeek ? 'vs 7d' : 'vs yday') : (isLastWeek ? 'vs last week' : 'vs yesterday')
     if (countDelta === null || countDelta === undefined || acvDelta === null || acvDelta === undefined) {
       return (
-        <div className="flex items-center justify-between text-xs text-[var(--text-muted)] opacity-60">
+        <div className={cn("flex items-center justify-between text-[var(--text-muted)] opacity-60", compact ? "text-xs leading-tight" : "text-xs")}>
           <span>{label}</span>
           <span className="tabular-nums text-slate-400 dark:text-slate-500 font-normal">n/a</span>
         </div>
@@ -225,7 +238,7 @@ function RegionsContent() {
     const val = metricMode === 'Count' ? countDelta : acvDelta
     if (val === 0) {
       return (
-        <div className="flex items-center justify-between text-xs text-[var(--text-muted)] opacity-60">
+        <div className={cn("flex items-center justify-between text-[var(--text-muted)] opacity-60", compact ? "text-xs leading-tight" : "text-xs")}>
           <span>{label}</span>
           <span className="tabular-nums">—</span>
         </div>
@@ -233,7 +246,7 @@ function RegionsContent() {
     }
 
     const isPos = val > 0
-    const color = isPos ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium'
+    const color = isPos ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'
 
     let text = ''
     if (metricMode === 'Amount') {
@@ -245,8 +258,8 @@ function RegionsContent() {
     }
 
     return (
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-[var(--text-muted)] font-normal">{label}</span>
+      <div className={cn("flex items-center justify-between gap-2", compact ? "text-xs leading-tight" : "text-xs")}>
+        <span className="text-[var(--text-muted)] font-normal shrink-0">{label}</span>
         <span className={`tabular-nums ${color}`}>{text}</span>
       </div>
     )
@@ -381,29 +394,11 @@ function RegionsContent() {
           if (!reg) return null
           const isSelected = selectedRegion === rname
           const regColor = getRegionColor(rname)
-          
+          const fcList = ['Closed', 'Commit', 'Best Case', 'Pipeline'] as const
+
           return (
-            <Tile
+            <div
               key={rname}
-              title={rname}
-              accentColor={regColor}
-              amount={
-                metricMode === 'Count' ? formatCount(reg.count) : 
-                metricMode === 'Amount' ? formatACV(reg.acv) : 
-                `${formatCount(reg.count)} · ${formatACV(reg.acv)}`
-              }
-              count={`${reg.pct_acv}%`}
-              dealsLabel="share"
-              isSelected={isSelected}
-              className="hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer"
-              badge={isSelected ? (
-                <span
-                  className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border"
-                  style={{ backgroundColor: `${regColor}20`, color: regColor, borderColor: `${regColor}40` }}
-                >
-                  <Check className="w-3 h-3" /> Selected
-                </span>
-              ) : undefined}
               onClick={() => {
                 if (isSelected) {
                   setSelectedRegion(null)
@@ -414,21 +409,99 @@ function RegionsContent() {
                   }, 60)
                 }
               }}
-              onDealsClick={(e) => {
-                e.stopPropagation()
-                handleDrill(`${rname} Deals`, { region: rname })
+              style={{
+                borderLeftColor: regColor,
+                ...(isSelected ? { boxShadow: `0 0 0 2px ${regColor}` } : {}),
               }}
-              viewDealsText="View deals →"
-              footer={
-                <div className="flex items-center justify-between text-xs pt-1">
-                  <span className="font-semibold text-xs flex items-center gap-1 text-[var(--brand-teal)]">
-                    Details ↓
-                  </span>
+              className={cn(
+                'rounded-xl bg-[var(--bg-card)] border border-[var(--border)] border-l-4 shadow-[var(--card-shadow)]',
+                'p-4 sm:p-5 flex flex-col justify-between h-full transition-all duration-150 select-none cursor-pointer hover:-translate-y-0.5 hover:shadow-md'
+              )}
+            >
+              <div className="flex items-stretch justify-between gap-3 h-full">
+                {/* Left side: Region name, ACV, share badge, View deals, compact vs yday / vs 7d */}
+                <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <span
+                        className="text-xs sm:text-sm font-bold uppercase tracking-wider truncate"
+                        style={{ color: regColor }}
+                        title={rname}
+                      >
+                        {rname}
+                      </span>
+                      {isSelected && (
+                        <span
+                          className="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-bold border shrink-0"
+                          style={{ backgroundColor: `${regColor}20`, color: regColor, borderColor: `${regColor}40` }}
+                        >
+                          <Check className="w-3 h-3" /> Selected
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-baseline gap-1.5">
+                      <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-primary)] tabular-nums">
+                        {metricMode === 'Count'
+                          ? formatCount(reg.count)
+                          : metricMode === 'Amount'
+                            ? formatACV(reg.acv)
+                            : `${formatCount(reg.count)} · ${formatACV(reg.acv)}`}
+                      </span>
+                      <span className="text-xs font-bold px-1.5 py-0.5 rounded-full bg-[var(--bg-secondary)] border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
+                        {reg.pct_acv}% share
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleDrill(`${rname} Deals`, { region: rname })
+                      }}
+                      className="mt-1 text-xs font-bold text-[var(--brand-teal)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      View deals →
+                    </button>
+                  </div>
+
+                  <div className="space-y-0.5 pt-1.5 border-t border-[var(--border-subtle)] max-w-[170px]">
+                    {renderDelta(reg.delta_yesterday?.count, reg.delta_yesterday?.acv, false, true)}
+                    {renderDelta(reg.delta_lastweek?.count, reg.delta_lastweek?.acv, true, true)}
+                  </div>
                 </div>
-              }
-              deltaYesterday={{ count: reg.delta_yesterday?.count, acv: reg.delta_yesterday?.acv }}
-              deltaLastWeek={{ count: reg.delta_lastweek?.count, acv: reg.delta_lastweek?.acv }}
-            />
+
+                {/* Right side: Closed, Commit, Best Case, Pipeline dominates right side */}
+                <div className="shrink-0 w-44 sm:w-52 pl-3.5 border-l border-[var(--border-subtle)] flex flex-col justify-center gap-2">
+                  {fcList.map((fc) => {
+                    const fcAcv = reg.cells?.[fc]?.acv ?? 0
+                    return (
+                      <button
+                        key={fc}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleDrill(`${rname} - ${fc}`, { region: rname, category: fc })
+                        }}
+                        className="flex items-center justify-between gap-2.5 py-0.5 px-1.5 rounded-md hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer text-left"
+                        title={`${rname} · ${fc}: ${formatACV(fcAcv)}`}
+                      >
+                        <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[var(--text-secondary)] truncate">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: FORECAST_COLORS[fc] }}
+                          />
+                          {fc}
+                        </span>
+                        <span className="text-sm font-extrabold text-[var(--text-primary)] tabular-nums shrink-0">
+                          {formatACV(fcAcv)}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
           )
         })}
       </div>
@@ -622,10 +695,10 @@ function RegionsContent() {
                       <table className="w-full text-left text-xs data-table">
                         <thead className="bg-[var(--bg-secondary)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)] sticky top-0">
                           <tr>
-                            <th className="py-2 px-3">Category</th>
-                            <th className="py-2 px-3 text-right">Deals</th>
-                            <th className="py-2 px-3 text-right">ACV</th>
-                            <th className="py-2 px-3 text-right">% Region ACV</th>
+                            <th className="py-2 px-3 text-left">Category</th>
+                            <th className="py-2 px-3 text-center">Deals</th>
+                            <th className="py-2 px-3 text-center">ACV</th>
+                            <th className="py-2 px-3 text-center">% Region ACV</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -635,16 +708,16 @@ function RegionsContent() {
                               onClick={() => handleDrill(`${selectedRegion} - ${fc.category}`, { region: selectedRegion, category: fc.category })}
                               className="hover:bg-[var(--bg-secondary)] cursor-pointer transition-colors group"
                             >
-                              <td className="py-2 px-3 font-medium text-[var(--text-primary)] group-hover:text-blue-600">
+                              <td className="py-2 px-3 font-medium text-left text-[var(--text-primary)] group-hover:text-blue-600">
                                 {fc.category}
                               </td>
-                              <td className="py-2 px-3 text-right text-[var(--text-secondary)] font-mono">
+                              <td className="py-2 px-3 text-center text-[var(--text-secondary)] font-mono">
                                 {formatCount(fc.count)}
                               </td>
-                              <td className="py-2 px-3 text-right font-semibold text-[var(--text-primary)] font-mono">
+                              <td className="py-2 px-3 text-center font-semibold text-[var(--text-primary)] font-mono">
                                 {formatACV(fc.acv)}
                               </td>
-                              <td className="py-2 px-3 text-right font-medium text-blue-600 dark:text-blue-400 font-mono">
+                              <td className="py-2 px-3 text-center font-medium text-blue-600 dark:text-blue-400 font-mono">
                                 {fc.pct_acv}%
                               </td>
                             </tr>
@@ -653,10 +726,10 @@ function RegionsContent() {
                         {regionDetail && (
                           <tfoot className="bg-[var(--bg-secondary)] font-bold border-t border-[var(--border)] sticky bottom-0">
                             <tr>
-                              <td className="py-2 px-3 text-[var(--text-primary)]">Total</td>
-                              <td className="py-2 px-3 text-right font-mono">{formatCount(regionDetail.count)}</td>
-                              <td className="py-2 px-3 text-right font-mono">{formatACV(regionDetail.acv)}</td>
-                              <td className="py-2 px-3 text-right font-mono">100.0%</td>
+                              <td className="py-2 px-3 text-left text-[var(--text-primary)]">Total</td>
+                              <td className="py-2 px-3 text-center font-mono">{formatCount(regionDetail.count)}</td>
+                              <td className="py-2 px-3 text-center font-mono">{formatACV(regionDetail.acv)}</td>
+                              <td className="py-2 px-3 text-center font-mono">100.0%</td>
                             </tr>
                           </tfoot>
                         )}
@@ -678,11 +751,11 @@ function RegionsContent() {
                       <table className="w-full text-left text-xs data-table">
                         <thead className="bg-[var(--bg-secondary)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)] sticky top-0">
                           <tr>
-                            <th className="py-2 px-2.5 w-8">#</th>
-                            <th className="py-2 px-3">Account</th>
-                            <th className="py-2 px-3 text-right">Deals</th>
-                            <th className="py-2 px-3 text-right">ACV</th>
-                            <th className="py-2 px-3 text-right">% Share</th>
+                            <th className="py-2 px-2.5 w-8 text-left">#</th>
+                            <th className="py-2 px-3 text-left">Account</th>
+                            <th className="py-2 px-3 text-center">Deals</th>
+                            <th className="py-2 px-3 text-center">ACV</th>
+                            <th className="py-2 px-3 text-center">% Share</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -692,17 +765,17 @@ function RegionsContent() {
                               onClick={() => handleDrill(`${selectedRegion} - ${acc.account_name}`, { region: selectedRegion, account_name: acc.account_name })}
                               className="hover:bg-[var(--bg-secondary)] cursor-pointer transition-colors group"
                             >
-                              <td className="py-2 px-2.5 text-[var(--text-muted)] font-bold">{i + 1}</td>
-                              <td className="py-2 px-3 font-medium text-[var(--text-primary)] truncate max-w-[180px] group-hover:text-blue-600">
+                              <td className="py-2 px-2.5 text-left text-[var(--text-muted)] font-bold">{i + 1}</td>
+                              <td className="py-2 px-3 text-left font-medium text-[var(--text-primary)] truncate max-w-[180px] group-hover:text-blue-600" title={acc.account_name}>
                                 {acc.account_name}
                               </td>
-                              <td className="py-2 px-3 text-right text-[var(--text-secondary)] font-mono">
+                              <td className="py-2 px-3 text-center text-[var(--text-secondary)] font-mono">
                                 {formatCount(acc.count)}
                               </td>
-                              <td className="py-2 px-3 text-right font-semibold text-[var(--text-primary)] font-mono">
+                              <td className="py-2 px-3 text-center font-semibold text-[var(--text-primary)] font-mono">
                                 {formatACV(acc.acv)}
                               </td>
-                              <td className="py-2 px-3 text-right font-medium text-blue-600 dark:text-blue-400 font-mono">
+                              <td className="py-2 px-3 text-center font-medium text-blue-600 dark:text-blue-400 font-mono">
                                 {acc.pct_acv}%
                               </td>
                             </tr>
@@ -729,10 +802,10 @@ function RegionsContent() {
                       <table className="w-full text-left text-xs data-table">
                         <thead className="bg-[var(--bg-secondary)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)] sticky top-0">
                           <tr>
-                            <th className="py-2 px-3">Approval Status</th>
-                            <th className="py-2 px-3 text-right">Deals</th>
-                            <th className="py-2 px-3 text-right">ACV</th>
-                            <th className="py-2 px-3 text-right">% Region ACV</th>
+                            <th className="py-2 px-3 text-left">Approval Status</th>
+                            <th className="py-2 px-3 text-center">Deals</th>
+                            <th className="py-2 px-3 text-center">ACV</th>
+                            <th className="py-2 px-3 text-center">% Region ACV</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -742,16 +815,16 @@ function RegionsContent() {
                               onClick={() => handleDrill(`${selectedRegion} - ${st.status}`, { region: selectedRegion, status: st.status })}
                               className="hover:bg-[var(--bg-secondary)] cursor-pointer transition-colors group"
                             >
-                              <td className="py-2 px-3 font-medium text-[var(--text-primary)] group-hover:text-blue-600">
+                              <td className="py-2 px-3 text-left font-medium text-[var(--text-primary)] group-hover:text-blue-600">
                                 {st.status}
                               </td>
-                              <td className="py-2 px-3 text-right text-[var(--text-secondary)] font-mono">
+                              <td className="py-2 px-3 text-center text-[var(--text-secondary)] font-mono">
                                 {formatCount(st.count)}
                               </td>
-                              <td className="py-2 px-3 text-right font-semibold text-[var(--text-primary)] font-mono">
+                              <td className="py-2 px-3 text-center font-semibold text-[var(--text-primary)] font-mono">
                                 {formatACV(st.acv)}
                               </td>
-                              <td className="py-2 px-3 text-right font-medium text-blue-600 dark:text-blue-400 font-mono">
+                              <td className="py-2 px-3 text-center font-medium text-blue-600 dark:text-blue-400 font-mono">
                                 {st.pct_acv}%
                               </td>
                             </tr>
@@ -835,10 +908,10 @@ function RegionsContent() {
                           <table className="w-full text-left text-xs border border-[var(--border-subtle)] rounded-lg overflow-hidden">
                             <thead className="bg-[var(--bg-secondary)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)] sticky top-0">
                               <tr>
-                                <th className="py-2.5 px-3">Quarter</th>
-                                <th className="py-2.5 px-3 text-right">Deals</th>
-                                <th className="py-2.5 px-3 text-right">ACV</th>
-                                <th className="py-2.5 px-3 text-right">% Region ACV</th>
+                                <th className="py-2.5 px-3 text-left">Quarter</th>
+                                <th className="py-2.5 px-3 text-center">Deals</th>
+                                <th className="py-2.5 px-3 text-center">ACV</th>
+                                <th className="py-2.5 px-3 text-center">% Region ACV</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -848,16 +921,16 @@ function RegionsContent() {
                                   onClick={() => handleDrill(`${selectedRegion} - ${eq.quarter}`, { region: selectedRegion, quarter: eq.quarter })}
                                   className="hover:bg-[var(--bg-secondary)] cursor-pointer transition-colors group"
                                 >
-                                  <td className="py-2.5 px-3 font-semibold text-[var(--text-primary)] group-hover:text-blue-600">
+                                  <td className="py-2.5 px-3 text-left font-semibold text-[var(--text-primary)] group-hover:text-blue-600">
                                     {eq.quarter}
                                   </td>
-                                  <td className="py-2.5 px-3 text-right text-[var(--text-secondary)] font-mono">
+                                  <td className="py-2.5 px-3 text-center text-[var(--text-secondary)] font-mono">
                                     {formatCount(eq.count)} deals
                                   </td>
-                                  <td className="py-2.5 px-3 text-right font-bold text-[var(--text-primary)] font-mono">
+                                  <td className="py-2.5 px-3 text-center font-bold text-[var(--text-primary)] font-mono">
                                     {formatACV(eq.acv)}
                                   </td>
-                                  <td className="py-2.5 px-3 text-right font-semibold text-blue-600 dark:text-blue-400 font-mono">
+                                  <td className="py-2.5 px-3 text-center font-semibold text-blue-600 dark:text-blue-400 font-mono">
                                     {eq.pct_acv}%
                                   </td>
                                 </tr>
@@ -1178,6 +1251,7 @@ function RegionsContent() {
                   subtitle="Territory dynamics & governance"
                   insights={getRegionDeepDiveInsights(selectedRegion, resolvedRegionDetail, summary.total?.acv || 1, (title, p) => handleDrill(title, p))}
                   className="h-full"
+                  spread={true}
                   footer={
                     delayedCount > 0 ? (
                       <div className="flex items-center justify-between text-xs pt-2 border-t border-[var(--border)]">
@@ -1203,310 +1277,7 @@ function RegionsContent() {
     })()}
 
       {/* REGION COMPARISON TABLE ACROSS ALL REGIONS */}
-      <Card id="regions-matrix" className="p-6 border border-gray-200 dark:border-gray-700 shadow-sm space-y-4 scroll-mt-24">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
-              <Globe2 className="w-5 h-5 text-blue-500" />
-              Regional Comparison Matrix
-            </h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              Comprehensive performance comparison across all regions. Click column headers to sort, or click any figure to open matching deals.
-            </p>
-          </div>
-          <div className="text-xs text-gray-500 bg-gray-50 dark:bg-gray-800 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 self-start sm:self-auto">
-            {regions.length} regions reporting
-          </div>
-        </div>
-
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-gray-50 dark:bg-gray-900/60 text-gray-600 dark:text-gray-300 font-semibold border-b border-gray-200 dark:border-gray-700 select-none">
-              <tr>
-                <th 
-                  onClick={() => toggleSort('region')}
-                  className="sticky left-0 bg-gray-50 dark:bg-gray-900 z-20 py-3 px-4 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors border-r border-gray-200 dark:border-gray-700 shadow-xs"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span>Region</span>
-                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'region' ? "text-blue-500" : "text-gray-400")} />
-                  </div>
-                </th>
-                <th 
-                  onClick={() => toggleSort('acv')}
-                  className="py-3 px-3.5 text-right cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <div className="flex items-center justify-end gap-1.5">
-                    <span>ACV</span>
-                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'acv' ? "text-blue-500" : "text-gray-400")} />
-                  </div>
-                </th>
-                <th 
-                  onClick={() => toggleSort('count')}
-                  className="py-3 px-3 text-right cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <div className="flex items-center justify-end gap-1.5">
-                    <span>Deals</span>
-                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'count' ? "text-blue-500" : "text-gray-400")} />
-                  </div>
-                </th>
-                <th 
-                  onClick={() => toggleSort('pct_acv')}
-                  className="py-3 px-3 text-right cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <div className="flex items-center justify-end gap-1.5">
-                    <span>Share of Total</span>
-                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'pct_acv' ? "text-blue-500" : "text-gray-400")} />
-                  </div>
-                </th>
-                <th 
-                  onClick={() => toggleSort('commit_pct')}
-                  className="py-3 px-3.5 text-right cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <div className="flex items-center justify-end gap-1.5">
-                    <span>Commit %</span>
-                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'commit_pct' ? "text-blue-500" : "text-gray-400")} />
-                  </div>
-                </th>
-                <th 
-                  onClick={() => toggleSort('approved_pct')}
-                  className="py-3 px-3.5 text-right cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <div className="flex items-center justify-end gap-1.5">
-                    <span>Approved %</span>
-                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'approved_pct' ? "text-blue-500" : "text-gray-400")} />
-                  </div>
-                </th>
-                <th 
-                  onClick={() => toggleSort('delayed_acv')}
-                  className="py-3 px-3.5 text-right cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <div className="flex items-center justify-end gap-1.5">
-                    <span>Delayed</span>
-                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'delayed_acv' ? "text-blue-500" : "text-gray-400")} />
-                  </div>
-                </th>
-                <th 
-                  onClick={() => toggleSort('slippage_acv')}
-                  className="py-3 px-3.5 text-right cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <div className="flex items-center justify-end gap-1.5">
-                    <span>Slippage to 2027</span>
-                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'slippage_acv' ? "text-blue-500" : "text-gray-400")} />
-                  </div>
-                </th>
-                <th 
-                  onClick={() => toggleSort('delta_yesterday')}
-                  className="py-3 px-4 text-right cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <div className="flex items-center justify-end gap-1.5">
-                    <span>Change vs YDay</span>
-                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'delta_yesterday' ? "text-blue-500" : "text-gray-400")} />
-                  </div>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-800 bg-white dark:bg-gray-800/80">
-              {sortedRegions.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="py-8 text-center text-sm text-[var(--text-muted)]">
-                    No deals for this selection
-                  </td>
-                </tr>
-              ) : (
-                sortedRegions.map((r: any) => {
-                const isSelected = selectedRegion === r.region
-                const yDelta = r.delta_yesterday?.acv || 0
-                const yDeltaCount = r.delta_yesterday?.count || 0
-                return (
-                  <tr 
-                    key={r.region}
-                    className={cn(
-                      "transition-colors hover:bg-blue-50/50 dark:hover:bg-blue-900/20",
-                      isSelected && "bg-blue-50/80 dark:bg-blue-900/30 font-medium"
-                    )}
-                  >
-                    {/* Region */}
-                    <td className="sticky left-0 bg-white dark:bg-gray-800 z-10 py-3 px-4 border-r border-gray-200 dark:border-gray-700 shadow-xs">
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => setSelectedRegion(r.region)}
-                          className={cn(
-                            "font-semibold text-left hover:underline",
-                            isSelected ? "text-blue-600 dark:text-blue-400" : "text-gray-900 dark:text-white"
-                          )}
-                        >
-                          {r.region}
-                        </button>
-                        {isSelected && (
-                          <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-800 text-blue-700 dark:text-blue-300">
-                            Selected
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* ACV */}
-                    <td 
-                      onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
-                      className="py-3 px-3.5 text-right font-bold text-gray-900 dark:text-white cursor-pointer hover:text-blue-600 hover:underline"
-                    >
-                      {formatACV(r.acv)}
-                    </td>
-
-                    {/* Deals */}
-                    <td 
-                      onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
-                      className="py-3 px-3 text-right text-gray-700 dark:text-gray-300 cursor-pointer hover:text-blue-600 hover:underline"
-                    >
-                      {formatCount(r.count)}
-                    </td>
-
-                    {/* Share of Total */}
-                    <td className="py-3 px-3 text-right text-gray-600 dark:text-gray-400">
-                      {r.pct_acv}%
-                    </td>
-
-                    {/* Commit % */}
-                    <td 
-                      onClick={() => handleDrill(`${r.region} Commit Coverage Deals`, { region: r.region, categories: 'Commit,Closed' })}
-                      className="py-3 px-3.5 text-right font-medium text-blue-600 dark:text-blue-400 cursor-pointer hover:underline"
-                    >
-                      {r.commit_pct}%
-                    </td>
-
-                    {/* Approved % */}
-                    <td 
-                      onClick={() => handleDrill(`${r.region} Approved Deals`, { region: r.region, status: 'Approved' })}
-                      className="py-3 px-3.5 text-right font-medium text-emerald-600 dark:text-emerald-400 cursor-pointer hover:underline"
-                    >
-                      {r.approved_pct}%
-                    </td>
-
-                    {/* Delayed */}
-                    <td 
-                      onClick={() => handleDrill(`${r.region} Delayed Renewals`, { region: r.region, kind: 'delayed' })}
-                      className={cn(
-                        "py-3 px-3.5 text-right font-medium cursor-pointer hover:underline",
-                        (r.delayed_count || 0) > 0 ? "text-amber-600 dark:text-amber-400" : "text-gray-400"
-                      )}
-                    >
-                      {(r.delayed_count || 0) > 0 ? `${formatACV(r.delayed_acv || 0)} (${r.delayed_count})` : '-'}
-                    </td>
-
-                    {/* Slippage */}
-                    <td 
-                      onClick={() => handleDrill(`${r.region} Slippage to 2027 Deals`, { region: r.region, kind: 'slippage' })}
-                      className={cn(
-                        "py-3 px-3.5 text-right font-medium cursor-pointer hover:underline",
-                        (r.slippage_count || 0) > 0 ? "text-purple-600 dark:text-purple-400" : "text-gray-400"
-                      )}
-                    >
-                      {(r.slippage_count || 0) > 0 ? `${formatACV(r.slippage_acv || 0)} (${r.slippage_count})` : '-'}
-                    </td>
-
-                    {/* Change vs YDay */}
-                    <td 
-                      onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
-                      className="py-3 px-4 text-right cursor-pointer hover:underline"
-                    >
-                      {yDelta !== 0 || yDeltaCount !== 0 ? (
-                        <span className={cn(
-                          "font-medium",
-                          yDelta > 0 ? "text-green-600 dark:text-green-400" : yDelta < 0 ? "text-red-600 dark:text-red-400" : "text-gray-400"
-                        )}>
-                          {yDelta > 0 ? '+' : ''}{formatACV(yDelta)}
-                          <span className="text-[11px] text-gray-500 ml-1">
-                            ({yDeltaCount > 0 ? '+' : ''}{yDeltaCount})
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="text-gray-400">0</span>
-                      )}
-                    </td>
-                  </tr>
-                )
-              }))}
-            </tbody>
-            {/* Total / Portfolio Row */}
-            <tfoot className="bg-gray-50 dark:bg-gray-900 font-bold border-t-2 border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white">
-              <tr>
-                <td className="sticky left-0 bg-gray-50 dark:bg-gray-900 z-10 py-3 px-4 border-r border-gray-200 dark:border-gray-700 shadow-xs">
-                  <div className="flex items-center gap-2">
-                    <span>Portfolio Total</span>
-                    <span className="text-[10px] text-gray-500 uppercase tracking-wider font-semibold bg-gray-200 dark:bg-gray-800 px-1.5 py-0.5 rounded">
-                      All
-                    </span>
-                  </div>
-                </td>
-                <td 
-                  onClick={() => handleDrill(`All Regions Total Deals`, {})}
-                  className="py-3 px-3.5 text-right cursor-pointer hover:text-blue-500 hover:underline"
-                >
-                  {formatACV(summary.total.acv)}
-                </td>
-                <td 
-                  onClick={() => handleDrill(`All Regions Total Deals`, {})}
-                  className="py-3 px-3 text-right cursor-pointer hover:text-blue-500 hover:underline"
-                >
-                  {formatCount(summary.total.count)}
-                </td>
-                <td className="py-3 px-3 text-right">100.0%</td>
-                <td 
-                  onClick={() => handleDrill(`All Regions Commit Coverage Deals`, { categories: 'Commit,Closed' })}
-                  className="py-3 px-3.5 text-right text-blue-600 dark:text-blue-400 cursor-pointer hover:underline"
-                >
-                  {summary.total.commit_pct}%
-                </td>
-                <td 
-                  onClick={() => handleDrill(`All Regions Approved Deals`, { status: 'Approved' })}
-                  className="py-3 px-3.5 text-right text-emerald-600 dark:text-emerald-400 cursor-pointer hover:underline"
-                >
-                  {summary.total.approved_pct}%
-                </td>
-                <td 
-                  onClick={() => handleDrill(`Portfolio Delayed Renewals`, { kind: 'delayed' })}
-                  className={cn(
-                    "py-3 px-3.5 text-right cursor-pointer hover:underline",
-                    (summary.total.delayed_count || 0) > 0 ? "text-amber-600 dark:text-amber-400" : "text-gray-400"
-                  )}
-                >
-                  {(summary.total.delayed_count || 0) > 0 ? `${formatACV(summary.total.delayed_acv)} (${summary.total.delayed_count})` : '-'}
-                </td>
-                <td 
-                  onClick={() => handleDrill(`Portfolio Slippage to 2027 Deals`, { kind: 'slippage' })}
-                  className={cn(
-                    "py-3 px-3.5 text-right cursor-pointer hover:underline",
-                    (summary.total.slippage_count || 0) > 0 ? "text-purple-600 dark:text-purple-400" : "text-gray-400"
-                  )}
-                >
-                  {(summary.total.slippage_count || 0) > 0 ? `${formatACV(summary.total.slippage_acv)} (${summary.total.slippage_count})` : '-'}
-                </td>
-                <td 
-                  onClick={() => handleDrill(`All Regions Total Deals`, {})}
-                  className="py-3 px-4 text-right cursor-pointer hover:underline"
-                >
-                  {(() => {
-                    const totYAcv = summary.total.delta_yesterday?.acv || 0
-                    const totYCnt = summary.total.delta_yesterday?.count || 0
-                    if (totYAcv === 0 && totYCnt === 0) return <span className="text-gray-400">0</span>
-                    return (
-                      <span className={totYAcv > 0 ? "text-green-600 dark:text-green-400" : totYAcv < 0 ? "text-red-600 dark:text-red-400" : "text-gray-400"}>
-                        {totYAcv > 0 ? '+' : ''}{formatACV(totYAcv)}
-                        <span className="text-[11px] text-gray-500 ml-1">
-                          ({totYCnt > 0 ? '+' : ''}{totYCnt})
-                        </span>
-                      </span>
-                    )
-                  })()}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Card>
-
-      {/* Matrices */}
+      {/* Region Matrix (Forecast Category & Approval Status grids + Regional ACV Share) */}
       <div id="regions-matrix-section" className="space-y-4 scroll-mt-24">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -1537,14 +1308,14 @@ function RegionsContent() {
         {/* Territory Overview Strip at top of Region Matrix */}
         <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div>
-            <span className="text-[10px] text-[var(--text-muted)] block uppercase font-medium">Top Region</span>
+            <span className="text-xs text-[var(--text-muted)] block uppercase font-medium">Top Region</span>
             <span className="font-bold text-[var(--text-primary)]">
               {summary.regions?.[0]?.region || '—'} ({formatACV(summary.regions?.[0]?.acv || 0)})
             </span>
           </div>
           <div className="flex items-center gap-4 text-right">
             <div>
-              <span className="text-[10px] text-[var(--text-muted)] block uppercase font-medium">Active Territories</span>
+              <span className="text-xs text-[var(--text-muted)] block uppercase font-medium">Active Territories</span>
               <span className="font-bold text-[var(--text-primary)] tabular-nums">
                 {summary.regions?.length || 0} regions
               </span>
@@ -1559,11 +1330,12 @@ function RegionsContent() {
           </div>
         </div>
 
-        <CardRow cols="max-content minmax(0, 1fr)" gap="gap-6">
-          {/* Stacked left column with identical numeric column widths */}
-          <div className="space-y-6 w-full max-w-full">
-            <div className="card p-5 border border-[var(--border)] shadow-xs">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3">Forecast category by region</h3>
+        <CardRow cols="minmax(0, 1.18fr) minmax(0, 1fr)" gap="gap-6">
+          {/* Stacked left column: two heat map cards filling height cleanly without horizontal scroll */}
+          <div className="flex flex-col gap-6 w-full max-w-full h-full min-w-0">
+            <div className="card p-4 sm:p-5 border border-[var(--border)] shadow-xs flex-1 flex flex-col justify-between">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3 shrink-0">Forecast category by region</h3>
+              <div className="flex-1 min-h-0 flex flex-col">
               {(() => {
                 const rawFc = summary.categories && summary.categories.length > 0 ? summary.categories : Object.keys(summary.totals?.categories || {})
                 const displayFc = rawFc.filter((fc: string) => {
@@ -1600,7 +1372,7 @@ function RegionsContent() {
                     title="Forecast category by region"
                     rowLabelName="Region"
                     columns={displayFc}
-                    columnLabels={{ 'Blank': 'Deleted / lost in snapshot' }}
+                    columnLabels={{ 'Blank': 'Deleted / lost' }}
                     rows={regions.map((r: any) => ({
                       id: r.region,
                       label: r.region,
@@ -1621,13 +1393,16 @@ function RegionsContent() {
                     yesterdayDate={summary.yesterday_date}
                     lastweekDate={summary.lastweek_date}
                     hideCardWrapper={true}
+                    fillHeight={true}
                   />
                 )
               })()}
+              </div>
             </div>
 
-            <div className="card p-5 border border-[var(--border)] shadow-xs">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3">Approval status by region</h3>
+            <div className="card p-4 sm:p-5 border border-[var(--border)] shadow-xs flex-1 flex flex-col justify-between">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3 shrink-0">Approval status by region</h3>
+              <div className="flex-1 min-h-0 flex flex-col">
               {(() => {
                 const gridDeltasAppr = {
                   yesterday: {
@@ -1679,41 +1454,438 @@ function RegionsContent() {
                     yesterdayDate={summary.yesterday_date}
                     lastweekDate={summary.lastweek_date}
                     hideCardWrapper={true}
+                    fillHeight={true}
                   />
                 )
               })()}
+              </div>
             </div>
           </div>
 
-          {/* Right column: TOP is Regional ACV share (vertical-bars), BOTTOM is Regional signals (InsightCard) + StatStrip */}
-          <div className="flex flex-col gap-6 min-w-0">
-            <ChartCard
-              type="vertical-bars"
-              title="Regional ACV share"
-              subtitle="ACV contribution and deal volume by territory"
-              data={(summary.regions || []).map((r: any) => ({
-                label: r.region,
-                value: r.acv || 0,
-                formattedValue: formatACV(r.acv),
-                percentage: r.pct_acv || (summary.total?.acv ? Number(((r.acv / summary.total.acv) * 100).toFixed(1)) : 0),
-                sublabel: `${formatCount(r.count || 0)} ${r.count === 1 ? 'deal' : 'deals'}`,
-                dealsCount: r.count || 0,
-                color: getRegionColor(r.region),
-                onClick: () => handleDrill(`${r.region} Deals`, { region: r.region }),
-              }))}
-              className="min-h-[220px]"
-            />
+          {/* Right column: equal height & bottom edge with left column; content spread cleanly */}
+          <div className="flex flex-col gap-6 h-full min-w-0">
+            <Card id="regions-acv-share-chart" className="p-5 border border-[var(--border)] border-l-4 border-l-[#00A3AD] shadow-[var(--card-shadow)] flex-1 flex flex-col justify-between">
+              <div className="pb-2.5 border-b border-[var(--border-subtle)] shrink-0">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  Regional ACV share
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  ACV contribution and deal volume by territory
+                </p>
+              </div>
+              {(() => {
+                const sortedShareRegions = [...(summary.regions || [])].sort(
+                  (a: any, b: any) => (b.acv || 0) - (a.acv || 0)
+                )
+                const maxShareAcv = Math.max(...sortedShareRegions.map((r: any) => r.acv || 0), 1)
+                const colCount = Math.max(1, sortedShareRegions.length)
+                const colTemplate = `repeat(${colCount}, minmax(0, 1fr))`
 
-            <div className="min-w-0">
+                return (
+                  <div className="flex-1 flex flex-col justify-between pt-3 min-h-[270px]">
+                    {/* Plot area: equal-width columns filling full width & height */}
+                    <div className="relative flex-1 min-h-[175px] flex items-end pt-7 pb-0.5 border-b border-[var(--border)]">
+                      {/* Subtle horizontal gridlines */}
+                      <div className="absolute inset-x-0 inset-y-4 flex flex-col justify-between pointer-events-none opacity-65">
+                        <div className="w-full border-b border-dashed border-slate-200/90 dark:border-slate-700/60" />
+                        <div className="w-full border-b border-dashed border-slate-200/90 dark:border-slate-700/60" />
+                        <div className="w-full border-b border-dashed border-slate-200/90 dark:border-slate-700/60" />
+                      </div>
+
+                      <div
+                        className="relative z-10 w-full h-full grid gap-2 sm:gap-3 items-end"
+                        style={{ gridTemplateColumns: colTemplate }}
+                      >
+                        {sortedShareRegions.map((r: any) => {
+                          const pct = r.pct_acv ?? (summary.total?.acv ? Number(((r.acv / summary.total.acv) * 100).toFixed(1)) : 0)
+                          const barHeightPct = Math.max(8, Math.min(100, ((r.acv || 0) / maxShareAcv) * 100))
+                          const rColor = getRegionColor(r.region)
+                          return (
+                            <button
+                              key={r.region}
+                              type="button"
+                              data-region-col={r.region}
+                              data-acv={r.acv || 0}
+                              data-pct={pct}
+                              data-count={r.count || 0}
+                              onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
+                              className="h-full flex flex-col items-center justify-end group cursor-pointer min-w-0 px-0.5"
+                              title={`${r.region}: ${formatACV(r.acv)} (${pct}%) · ${formatCount(r.count || 0)} deals`}
+                            >
+                              <span className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums mb-1.5 whitespace-nowrap group-hover:-translate-y-0.5 transition-transform">
+                                {formatACV(r.acv)}
+                              </span>
+                              <div className="w-full flex-1 flex items-end justify-center min-h-0">
+                                <div
+                                  className="w-full max-w-[54px] rounded-t-lg shadow-xs transition-all duration-300 group-hover:brightness-105 relative overflow-hidden"
+                                  style={{
+                                    height: `${barHeightPct}%`,
+                                    backgroundColor: rColor,
+                                    backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.08), rgba(255,255,255,0.18))',
+                                  }}
+                                >
+                                  <div className="absolute top-0 inset-x-0 h-[2px] bg-white/40" />
+                                </div>
+                              </div>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Labels aligned directly below each column: wrapped full name, share %, deal count */}
+                    <div
+                      className="w-full grid gap-2 sm:gap-3 pt-2.5 shrink-0 items-start"
+                      style={{ gridTemplateColumns: colTemplate }}
+                    >
+                      {sortedShareRegions.map((r: any) => {
+                        const pct = r.pct_acv ?? (summary.total?.acv ? Number(((r.acv / summary.total.acv) * 100).toFixed(1)) : 0)
+                        const rColor = getRegionColor(r.region)
+                        return (
+                          <button
+                            key={r.region}
+                            type="button"
+                            onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
+                            className="flex flex-col items-center text-center min-w-0 px-0.5 cursor-pointer group"
+                            title={`${r.region}: ${formatACV(r.acv)} (${pct}%) · ${formatCount(r.count || 0)} deals`}
+                          >
+                            <div className="flex items-start justify-center gap-1 text-xs font-bold text-[var(--text-primary)] group-hover:underline leading-snug break-words whitespace-normal">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0 mt-1"
+                                style={{ backgroundColor: rColor }}
+                              />
+                              <span>{r.region}</span>
+                            </div>
+                            <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums mt-0.5 whitespace-nowrap">
+                              {pct}%
+                            </span>
+                            <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+                              {formatCount(r.count || 0)} {r.count === 1 ? 'deal' : 'deals'}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })()}
+            </Card>
+
+            <div className="flex-1 min-h-0 flex flex-col">
               <InsightCard
                 title="Regional signals"
                 subtitle="Key movements and territory signals"
                 insights={getRegionsMatrixInsights(summary, summary, (title, p) => handleDrill(title, p))}
+                className="h-full"
+                spread={true}
               />
             </div>
           </div>
         </CardRow>
       </div>
+
+      {/* Regional Comparison Matrix */}
+      <Card id="regions-matrix" className="p-6 border border-gray-200 dark:border-gray-700 shadow-sm space-y-4 scroll-mt-24">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <Globe2 className="w-5 h-5 text-blue-500" />
+              Regional Comparison Matrix
+            </h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              Comprehensive performance comparison across all regions. Click column headers to sort, or click any figure to open matching deals.
+            </p>
+          </div>
+          <div className="text-xs text-gray-500 bg-gray-50 dark:bg-gray-800 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 self-start sm:self-auto">
+            {regions.length} regions reporting
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+          <table className="w-full table-fixed text-left text-xs sm:text-sm">
+            <colgroup>
+              <col style={{ width: '17%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '7.5%' }} />
+              <col style={{ width: '8.5%' }} />
+              <col style={{ width: '10.5%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '11.5%' }} />
+              <col style={{ width: '11%' }} />
+            </colgroup>
+            <thead className="bg-gray-50 dark:bg-gray-900/60 text-gray-600 dark:text-gray-300 font-semibold border-b border-gray-200 dark:border-gray-700 select-none">
+              <tr>
+                <th
+                  onClick={() => toggleSort('region')}
+                  className="py-3 px-3 text-left cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors border-r border-gray-200 dark:border-gray-700"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>Region</span>
+                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'region' ? "text-blue-500" : "text-gray-400")} />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('acv')}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>ACV</span>
+                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'acv' ? "text-blue-500" : "text-gray-400")} />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('count')}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>Deals</span>
+                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'count' ? "text-blue-500" : "text-gray-400")} />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('approved_count')}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>Approved</span>
+                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'approved_count' ? "text-blue-500" : "text-gray-400")} />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('pending_approval_count')}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>Pending Approval</span>
+                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'pending_approval_count' ? "text-blue-500" : "text-gray-400")} />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('pending_proposal_acv')}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>Pending Proposal ($)</span>
+                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'pending_proposal_acv' ? "text-blue-500" : "text-gray-400")} />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('pending_proposal_count')}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>Pending Proposal (count)</span>
+                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'pending_proposal_count' ? "text-blue-500" : "text-gray-400")} />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('delayed_acv')}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>Delayed</span>
+                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'delayed_acv' ? "text-blue-500" : "text-gray-400")} />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('slippage_acv')}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>Slippage to 2027</span>
+                    <ArrowUpDown className={cn("w-3.5 h-3.5", sortCol === 'slippage_acv' ? "text-blue-500" : "text-gray-400")} />
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-800 bg-white dark:bg-gray-800/80">
+              {sortedRegions.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-8 text-center text-sm text-[var(--text-muted)]">
+                    No deals for this selection
+                  </td>
+                </tr>
+              ) : (
+                sortedRegions.map((r: any) => {
+                  const isSelected = selectedRegion === r.region
+                  const approvedCnt = r.approval?.Approved?.count ?? 0
+                  const pendingApprCnt = r.approval?.['Pending Approval']?.count ?? 0
+                  const pendingPropAcv = r.approval?.['Not submitted']?.acv ?? 0
+                  const pendingPropCnt = r.approval?.['Not submitted']?.count ?? 0
+                  return (
+                    <tr
+                      key={r.region}
+                      className={cn(
+                        "transition-colors hover:bg-blue-50/50 dark:hover:bg-blue-900/20",
+                        isSelected && "bg-blue-50/80 dark:bg-blue-900/30 font-medium"
+                      )}
+                    >
+                      {/* Region */}
+                      <td className="py-3.5 px-3 text-left border-r border-gray-200 dark:border-gray-700">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <button
+                            onClick={() => setSelectedRegion(r.region)}
+                            title={r.region}
+                            className={cn(
+                              "font-semibold text-left hover:underline truncate",
+                              isSelected ? "text-blue-600 dark:text-blue-400" : "text-gray-900 dark:text-white"
+                            )}
+                          >
+                            {r.region}
+                          </button>
+                          {isSelected && (
+                            <span className="text-xs uppercase font-bold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-800 text-blue-700 dark:text-blue-300 shrink-0">
+                              Selected
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* ACV ($M with total share in brackets) */}
+                      <td
+                        onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
+                        className="py-3.5 px-3 text-center font-bold text-gray-900 dark:text-white cursor-pointer hover:text-blue-600 hover:underline tabular-nums whitespace-nowrap"
+                      >
+                        {formatACV(r.acv)} <span className="text-xs font-medium text-gray-500 dark:text-gray-400">({r.pct_acv}%)</span>
+                      </td>
+
+                      {/* Deals */}
+                      <td
+                        onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
+                        className="py-3.5 px-3 text-center font-medium text-gray-700 dark:text-gray-300 cursor-pointer hover:text-blue-600 hover:underline tabular-nums"
+                      >
+                        {formatCount(r.count)}
+                      </td>
+
+                      {/* Approved (count) */}
+                      <td
+                        onClick={() => handleDrill(`${r.region} Approved Deals`, { region: r.region, status: 'Approved' })}
+                        className="py-3.5 px-3 text-center font-semibold text-emerald-600 dark:text-emerald-400 cursor-pointer hover:underline tabular-nums"
+                      >
+                        {formatCount(approvedCnt)}
+                      </td>
+
+                      {/* Pending Approval (count) */}
+                      <td
+                        onClick={() => handleDrill(`${r.region} Pending Approval Deals`, { region: r.region, status: 'Pending Approval' })}
+                        className="py-3.5 px-3 text-center font-semibold text-amber-600 dark:text-amber-400 cursor-pointer hover:underline tabular-nums"
+                      >
+                        {formatCount(pendingApprCnt)}
+                      </td>
+
+                      {/* Pending Proposal ($ value) */}
+                      <td
+                        onClick={() => handleDrill(`${r.region} Pending Proposal Deals`, { region: r.region, status: 'Not submitted' })}
+                        className="py-3.5 px-3 text-center font-semibold text-slate-700 dark:text-slate-300 cursor-pointer hover:underline tabular-nums"
+                      >
+                        {formatACV(pendingPropAcv)}
+                      </td>
+
+                      {/* Pending Proposal (count) */}
+                      <td
+                        onClick={() => handleDrill(`${r.region} Pending Proposal Deals`, { region: r.region, status: 'Not submitted' })}
+                        className="py-3.5 px-3 text-center font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:underline tabular-nums"
+                      >
+                        {formatCount(pendingPropCnt)}
+                      </td>
+
+                      {/* Delayed */}
+                      <td
+                        onClick={() => handleDrill(`${r.region} Delayed Renewals`, { region: r.region, kind: 'delayed' })}
+                        className={cn(
+                          "py-3.5 px-3 text-center font-medium cursor-pointer hover:underline tabular-nums whitespace-nowrap",
+                          (r.delayed_count || 0) > 0 ? "text-amber-600 dark:text-amber-400" : "text-gray-400"
+                        )}
+                      >
+                        {(r.delayed_count || 0) > 0 ? `${formatACV(r.delayed_acv || 0)} (${r.delayed_count})` : '-'}
+                      </td>
+
+                      {/* Slippage to 2027 */}
+                      <td
+                        onClick={() => handleDrill(`${r.region} Slippage to 2027 Deals`, { region: r.region, kind: 'slippage' })}
+                        className={cn(
+                          "py-3.5 px-3 text-center font-medium cursor-pointer hover:underline tabular-nums whitespace-nowrap",
+                          (r.slippage_count || 0) > 0 ? "text-purple-600 dark:text-purple-400" : "text-gray-400"
+                        )}
+                      >
+                        {(r.slippage_count || 0) > 0 ? `${formatACV(r.slippage_acv || 0)} (${r.slippage_count})` : '-'}
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+            {/* Total / Portfolio Row */}
+            <tfoot className="bg-gray-50 dark:bg-gray-900 font-bold border-t-2 border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white">
+              <tr>
+                <td className="py-3.5 px-3 text-left border-r border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center gap-1.5">
+                    <span>Portfolio Total</span>
+                    <span className="text-xs text-gray-500 uppercase tracking-wider font-semibold bg-gray-200 dark:bg-gray-800 px-1.5 py-0.5 rounded">
+                      All
+                    </span>
+                  </div>
+                </td>
+                <td
+                  onClick={() => handleDrill(`All Regions Total Deals`, {})}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:text-blue-500 hover:underline tabular-nums whitespace-nowrap"
+                >
+                  {formatACV(summary.total.acv)} <span className="text-xs font-medium text-gray-500 dark:text-gray-400">(100.0%)</span>
+                </td>
+                <td
+                  onClick={() => handleDrill(`All Regions Total Deals`, {})}
+                  className="py-3.5 px-3 text-center cursor-pointer hover:text-blue-500 hover:underline tabular-nums"
+                >
+                  {formatCount(summary.total.count)}
+                </td>
+                <td
+                  onClick={() => handleDrill(`All Regions Approved Deals`, { status: 'Approved' })}
+                  className="py-3.5 px-3 text-center text-emerald-600 dark:text-emerald-400 cursor-pointer hover:underline tabular-nums"
+                >
+                  {formatCount(summary.totals?.approval?.Approved?.count ?? 0)}
+                </td>
+                <td
+                  onClick={() => handleDrill(`All Regions Pending Approval Deals`, { status: 'Pending Approval' })}
+                  className="py-3.5 px-3 text-center text-amber-600 dark:text-amber-400 cursor-pointer hover:underline tabular-nums"
+                >
+                  {formatCount(summary.totals?.approval?.['Pending Approval']?.count ?? 0)}
+                </td>
+                <td
+                  onClick={() => handleDrill(`All Regions Pending Proposal Deals`, { status: 'Not submitted' })}
+                  className="py-3.5 px-3 text-center text-slate-700 dark:text-slate-300 cursor-pointer hover:underline tabular-nums"
+                >
+                  {formatACV(summary.totals?.approval?.['Not submitted']?.acv ?? 0)}
+                </td>
+                <td
+                  onClick={() => handleDrill(`All Regions Pending Proposal Deals`, { status: 'Not submitted' })}
+                  className="py-3.5 px-3 text-center text-slate-600 dark:text-slate-400 cursor-pointer hover:underline tabular-nums"
+                >
+                  {formatCount(summary.totals?.approval?.['Not submitted']?.count ?? 0)}
+                </td>
+                <td
+                  onClick={() => handleDrill(`Portfolio Delayed Renewals`, { kind: 'delayed' })}
+                  className={cn(
+                    "py-3.5 px-3 text-center cursor-pointer hover:underline tabular-nums whitespace-nowrap",
+                    (summary.total.delayed_count || 0) > 0 ? "text-amber-600 dark:text-amber-400" : "text-gray-400"
+                  )}
+                >
+                  {(summary.total.delayed_count || 0) > 0 ? `${formatACV(summary.total.delayed_acv)} (${summary.total.delayed_count})` : '-'}
+                </td>
+                <td
+                  onClick={() => handleDrill(`Portfolio Slippage to 2027 Deals`, { kind: 'slippage' })}
+                  className={cn(
+                    "py-3.5 px-3 text-center cursor-pointer hover:underline tabular-nums whitespace-nowrap",
+                    (summary.total.slippage_count || 0) > 0 ? "text-purple-600 dark:text-purple-400" : "text-gray-400"
+                  )}
+                >
+                  {(summary.total.slippage_count || 0) > 0 ? `${formatACV(summary.total.slippage_acv)} (${summary.total.slippage_count})` : '-'}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </Card>
 
       {modalOpen && (
         <DealListModal

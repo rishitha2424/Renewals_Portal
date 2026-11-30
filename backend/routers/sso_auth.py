@@ -14,7 +14,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from backend.config import settings
+from backend.config import settings, mask_identifier
 from backend.database import get_db
 from backend.models.user import User, SSOAccessRequest
 from backend.services.auth_service import sign_session_token
@@ -178,7 +178,8 @@ def sso_callback(
 
     clean_email = raw_email.strip().lower()
     user_name = SSOService.extract_name(claims, clean_email)
-    tenant_id = claims.get("tid", "")
+    tenant_id = (claims.get("tid") or "").strip()
+    entra_subject = (claims.get("oid") or claims.get("sub") or "").strip()
 
     # 6. Verify corporate email domain if SSO_ALLOWED_DOMAINS is configured
     if not SSOService.is_domain_allowed(clean_email):
@@ -236,7 +237,7 @@ def sso_callback(
             "sso_access_requested",
             user_email=clean_email,
             ip_address=client_ip,
-            details={"name": user_name, "tenant_id": tenant_id},
+            details={"name": user_name, "tenant_id_masked": mask_identifier(tenant_id)},
         )
         db.commit()
 
@@ -248,6 +249,49 @@ def sso_callback(
         log.warning("SSO login attempted for disabled user: %s", clean_email)
         log_audit_event(db, "sso_login_disabled", user_id=user.id, user_email=clean_email, ip_address=client_ip)
         return login_error_redirect("error=account_disabled")
+
+    # 8b. Entra Identity Binding (oid, fallback sub) + tenant (tid)
+    # Once bound, subsequent SSO logins for this email must present the matching Entra subject.
+    if user.sso_subject:
+        if not entra_subject or user.sso_subject != entra_subject:
+            log.warning(
+                "SSO subject mismatch for user_id=%s (expected=%s received=%s)",
+                user.id,
+                mask_identifier(user.sso_subject),
+                mask_identifier(entra_subject),
+            )
+            log_audit_event(
+                db,
+                "sso_oid_mismatch",
+                user_id=user.id,
+                user_email=clean_email,
+                ip_address=client_ip,
+                details={
+                    "expected_oid_masked": mask_identifier(user.sso_subject),
+                    "received_oid_masked": mask_identifier(entra_subject),
+                    "tenant_id_masked": mask_identifier(tenant_id),
+                },
+            )
+            return login_error_redirect("error=no_access")
+        if not user.sso_tenant_id and tenant_id:
+            user.sso_tenant_id = tenant_id
+    else:
+        if entra_subject:
+            user.sso_subject = entra_subject
+        if tenant_id:
+            user.sso_tenant_id = tenant_id
+        if entra_subject:
+            log_audit_event(
+                db,
+                "sso_identity_linked",
+                user_id=user.id,
+                user_email=user.email,
+                ip_address=client_ip,
+                details={
+                    "oid_masked": mask_identifier(entra_subject),
+                    "tenant_id_masked": mask_identifier(tenant_id),
+                },
+            )
 
     # 9. Successful SSO Authentication: Activate user, generate session, and issue cookie
     if user.status in ("invited", "pending_email"):
@@ -265,7 +309,12 @@ def sso_callback(
         user_id=user.id,
         user_email=user.email,
         ip_address=client_ip,
-        details={"tenant_id": tenant_id, "provider": "entra_id", "role": user.role},
+        details={
+            "tenant_id_masked": mask_identifier(tenant_id),
+            "oid_masked": mask_identifier(entra_subject),
+            "provider": "entra_id",
+            "role": user.role,
+        },
     )
 
     session_token = sign_session_token(user)

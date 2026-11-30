@@ -297,54 +297,56 @@ export default function Approvals() {
         </div>
 
         {/* Under tiles: one row */}
-        <CardRow template="minmax(280px, 320px) max-content minmax(0, 1fr)" id="approvals-matrix">
+        <CardRow template="minmax(260px, 300px) minmax(0, 1.45fr) minmax(0, 1fr)" id="approvals-matrix">
           {/* Left: Donut Chart */}
           <Card className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors h-full">
             <div className="flex-1 flex flex-col min-h-0">
               <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0 cursor-pointer" onClick={() => handleCellClick({}, 'All Approvals')}>
                 Approval status mix
               </h2>
-              <div className="flex-1 min-h-0 flex flex-col items-center gap-3 pt-1">
-                <div className="relative w-36 h-36 flex-shrink-0 flex items-center justify-center cursor-pointer" onClick={() => handleCellClick({}, 'All Approvals')}>
-                  <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-                    <circle cx="50" cy="50" r="40" fill="transparent" stroke="var(--bg-secondary)" strokeWidth="14" />
-                    {donutSegments.map((seg: any) => {
-                      const circumference = 2 * Math.PI * 40
-                      const strokeDasharray = `${(seg.pct / 100) * circumference} ${circumference}`
-                      const strokeDashoffset = -((seg.startPct / 100) * circumference)
-                      if (seg.pct === 0) return null
-                      return (
-                        <circle
-                          key={seg.status}
-                          cx="50" cy="50" r="40"
-                          fill="transparent"
-                          stroke={seg.color}
-                          strokeWidth="14"
-                          strokeDasharray={strokeDasharray}
-                          strokeDashoffset={strokeDashoffset}
-                          className="transition-all hover:opacity-80"
-                          onClick={(e) => { e.stopPropagation(); handleCellClick({ approval_status: seg.status }, `${getApprovalStatusLabel(seg.status)} Deals`) }}
-                        >
-                          <title>
-                            {`${getApprovalStatusLabel(seg.status)}: ${seg.pct.toFixed(1)}%`}
-                          </title>
-                        </circle>
-                      )
-                    })}
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Total</span>
-                    <span className="text-base font-black text-[var(--text-primary)] font-mono tabular-nums leading-tight" title={formatCurrency(total?.acv ?? 0)}>
-                      {acvM(total?.acv ?? 0)}
-                    </span>
-                    <span className="text-xs font-semibold text-[var(--text-muted)] font-mono tabular-nums leading-tight">
-                      {formatNumber(total?.count ?? 0)} deals
-                    </span>
+              <div className="flex-1 min-h-0 flex flex-col justify-between gap-3 pt-1">
+                <div className="flex-1 min-h-[175px] flex items-center justify-center py-2">
+                  <div className="relative w-44 h-44 xl:w-52 xl:h-52 flex-shrink-0 flex items-center justify-center cursor-pointer" onClick={() => handleCellClick({}, 'All Approvals')}>
+                    <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                      <circle cx="50" cy="50" r="40" fill="transparent" stroke="var(--bg-secondary)" strokeWidth="14" />
+                      {donutSegments.map((seg: any) => {
+                        const circumference = 2 * Math.PI * 40
+                        const strokeDasharray = `${(seg.pct / 100) * circumference} ${circumference}`
+                        const strokeDashoffset = -((seg.startPct / 100) * circumference)
+                        if (seg.pct === 0) return null
+                        return (
+                          <circle
+                            key={seg.status}
+                            cx="50" cy="50" r="40"
+                            fill="transparent"
+                            stroke={seg.color}
+                            strokeWidth="14"
+                            strokeDasharray={strokeDasharray}
+                            strokeDashoffset={strokeDashoffset}
+                            className="transition-all hover:opacity-80"
+                            onClick={(e) => { e.stopPropagation(); handleCellClick({ approval_status: seg.status }, `${getApprovalStatusLabel(seg.status)} Deals`) }}
+                          >
+                            <title>
+                              {`${getApprovalStatusLabel(seg.status)}: ${seg.pct.toFixed(1)}%`}
+                            </title>
+                          </circle>
+                        )
+                      })}
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Total</span>
+                      <span className="text-xl font-black text-[var(--text-primary)] font-mono tabular-nums leading-tight mt-0.5" title={formatCurrency(total?.acv ?? 0)}>
+                        {acvM(total?.acv ?? 0)}
+                      </span>
+                      <span className="text-xs sm:text-sm font-semibold text-[var(--text-muted)] font-mono tabular-nums leading-tight mt-0.5">
+                        {formatNumber(total?.count ?? 0)} deals
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Legend shows only % without duplicate amounts */}
-                <div className="w-full space-y-1.5">
+                {/* Legend evenly spread to card bottom with existing ACV & deal counts */}
+                <div className="w-full flex-1 flex flex-col justify-between gap-2.5 pt-1">
                   {donutSegments.map((seg: any) => {
                     const displayStatus = getApprovalStatusLabel(seg.status)
                     const pctOfAcv = seg.pct.toFixed(0)
@@ -352,16 +354,21 @@ export default function Approvals() {
                     return (
                       <div
                         key={seg.status}
-                        className="flex items-center justify-between bg-[var(--bg-secondary)] px-2.5 py-1.5 rounded-lg border border-[var(--border)] cursor-pointer hover:border-[var(--primary)] transition-colors text-xs"
+                        className="flex-1 flex flex-col justify-center gap-1 bg-[var(--bg-secondary)] px-3.5 py-2.5 rounded-lg border border-[var(--border)] cursor-pointer hover:border-[var(--primary)] transition-colors"
                         onClick={() => handleCellClick({ approval_status: seg.status }, `${displayStatus} Deals`)}
                       >
-                        <div className="flex items-center gap-1.5 font-bold text-[var(--text-primary)]">
-                          <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: seg.color }}></div>
-                          <span className="truncate max-w-[130px]">{displayStatus}</span>
+                        <div className="flex items-center justify-between gap-2 w-full">
+                          <div className="flex items-center gap-2 font-bold text-sm text-[var(--text-primary)]">
+                            <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: seg.color }}></div>
+                            <span>{displayStatus}</span>
+                          </div>
+                          <span className="text-sm font-extrabold text-[var(--text-primary)] font-mono tabular-nums shrink-0">
+                            {pctOfAcv}%
+                          </span>
                         </div>
-                        <span className="font-mono text-xs font-bold text-[var(--text-primary)] tabular-nums">
-                          {pctOfAcv}%
-                        </span>
+                        <div className="text-xs text-[var(--text-muted)] font-mono tabular-nums pl-5">
+                          {acvM(seg.acv)} · {formatNumber(seg.count)} {seg.count === 1 ? 'deal' : 'deals'}
+                        </div>
                       </div>
                     )
                   })}
@@ -376,7 +383,7 @@ export default function Approvals() {
               <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
                 Approval status by forecast category
               </h2>
-              <div className="overflow-x-auto">
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden my-1">
                 {(() => {
                   const rawCategories = categories && categories.length > 0 ? categories : Object.keys(colSums || {})
                   const displayCategories = rawCategories.filter((c: string) => {
@@ -387,8 +394,9 @@ export default function Approvals() {
                     <CompactGrid
                       title=""
                       hideCardWrapper={true}
+                      fillHeight={true}
                       columns={displayCategories}
-                      columnLabels={{ 'Blank': 'Deleted / lost in snapshot' }}
+                      columnLabels={{ 'Blank': 'Deleted / lost' }}
                       rows={rowsForGrid}
                       totals={{ category: colSums, grand: { count: total.count, acv: total.acv } }}
                       deltas={deltasForGrid}
@@ -402,28 +410,28 @@ export default function Approvals() {
               </div>
 
               {/* Governance Summary Strip pinned to bottom */}
-              <div className="grid grid-cols-2 gap-2 mt-auto pt-3 border-t border-[var(--border-subtle)] text-center text-xs">
+              <div className="grid grid-cols-2 gap-3 mt-3 pt-3 border-t border-[var(--border-subtle)] text-center shrink-0">
                 <div
-                  className="flex flex-col items-center justify-center p-2.5 rounded-lg bg-[var(--bg-secondary)]/50 border border-[var(--border-subtle)] cursor-pointer hover:border-emerald-500 transition-colors"
+                  className="flex flex-col items-center justify-center p-3.5 rounded-lg bg-[var(--bg-secondary)]/50 border border-[var(--border-subtle)] cursor-pointer hover:border-emerald-500 transition-colors"
                   onClick={() => handleCellClick({ approval_status: 'Approved' }, 'Approved Deals')}
                 >
                   <span className="text-xs uppercase font-bold tracking-wider text-[var(--text-muted)]">Approved Rate</span>
-                  <span className="text-sm sm:text-base font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+                  <span className="text-lg sm:text-xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
                     {total.acv ? ((getStatus('Approved').acv / total.acv) * 100).toFixed(1) : '0'}%
                   </span>
-                  <span className="text-xs text-[var(--text-muted)] font-mono">
+                  <span className="text-xs sm:text-sm text-[var(--text-muted)] font-mono mt-0.5">
                     {acvM(getStatus('Approved').acv)} · {getStatus('Approved').count} deals
                   </span>
                 </div>
                 <div
-                  className="flex flex-col items-center justify-center p-2.5 rounded-lg bg-[var(--bg-secondary)]/50 border border-[var(--border-subtle)] cursor-pointer hover:border-amber-500 transition-colors"
+                  className="flex flex-col items-center justify-center p-3.5 rounded-lg bg-[var(--bg-secondary)]/50 border border-[var(--border-subtle)] cursor-pointer hover:border-amber-500 transition-colors"
                   onClick={() => handleCellClick({ approval_status: 'Pending Approval' }, 'Pending Deals')}
                 >
                   <span className="text-xs uppercase font-bold tracking-wider text-[var(--text-muted)]">Pending Review</span>
-                  <span className="text-sm sm:text-base font-bold text-amber-600 dark:text-amber-400 font-mono tabular-nums">
+                  <span className="text-lg sm:text-xl font-extrabold text-amber-600 dark:text-amber-400 font-mono tabular-nums mt-0.5">
                     {acvM(getStatus('Pending Approval').acv)}
                   </span>
-                  <span className="text-xs text-[var(--text-muted)] font-mono">
+                  <span className="text-xs sm:text-sm text-[var(--text-muted)] font-mono mt-0.5">
                     {getStatus('Pending Approval').count} deals
                   </span>
                 </div>
@@ -432,11 +440,13 @@ export default function Approvals() {
           </Card>
 
           {/* Right: Approval watchlist */}
-          <div className="h-full min-w-0">
+          <div className="h-full min-w-0 flex flex-col">
             <InsightCard
               title="Approval watchlist"
               subtitle="Approval risks and governance pace"
               insights={getApprovalsInsights(data, (title, p) => handleCellClick(p, title))}
+              spread={true}
+              className="h-full"
             />
           </div>
         </CardRow>
@@ -449,71 +459,71 @@ export default function Approvals() {
             title="Approval by deal size"
             subtitle={deal_size_split.threshold_label ? `Deals ≥ ${deal_size_split.threshold_label} vs < ${deal_size_split.threshold_label}` : undefined}
           />
-          <CardRow template="max-content minmax(0, 1fr)">
+          <CardRow template="minmax(0, 1.25fr) minmax(0, 1fr)">
             <Card className="p-5 border border-[var(--border)] hover:border-[var(--primary)] transition-colors h-full flex flex-col justify-between">
               <div className="flex-1 flex flex-col min-h-0">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
                     Deal Size Split ({deal_size_split.threshold_label})
                   </h3>
-                  <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                  <span className="text-xs font-semibold text-[var(--text-muted)]">
                     Click any cell to inspect deals
                   </span>
                 </div>
 
-                <div className="overflow-x-auto flex-1">
-                  <table className="data-table text-xs text-left" style={{ width: 'max-content', minWidth: '100%' }}>
+                <div className="overflow-x-auto flex-1 flex flex-col">
+                  <table className="data-table w-full text-xs sm:text-sm text-left h-full" style={{ width: '100%', height: '100%' }}>
                     <thead>
                       {metricMode === 'Both' ? (
                         <>
-                          <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                            <th className="py-2.5 px-3" rowSpan={2}>Status</th>
-                            <th className="py-1.5 px-3 text-center border-l border-[var(--border)]" colSpan={3}>
+                          <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            <th className="py-2 !px-1.5 text-left" rowSpan={2}>Status</th>
+                            <th className="py-1.5 !px-1 text-center border-l border-[var(--border)]" colSpan={3}>
                               Large Deals (≥ {deal_size_split.threshold_label})
                             </th>
-                            <th className="py-1.5 px-3 text-center border-l border-[var(--border)]" colSpan={3}>
+                            <th className="py-1.5 !px-1 text-center border-l border-[var(--border)]" colSpan={3}>
                               Small Deals (&lt; {deal_size_split.threshold_label})
                             </th>
-                            <th className="py-1.5 px-3 text-center border-l border-[var(--border)]" colSpan={3}>
+                            <th className="py-1.5 !px-1 text-center border-l border-[var(--border)]" colSpan={3}>
                               Total Status
                             </th>
                           </tr>
-                          <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/30 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                            <th className="py-1.5 px-2.5 text-right border-l border-[var(--border)]">Deals</th>
-                            <th className="py-1.5 px-2.5 text-right">ACV</th>
-                            <th className="py-1.5 px-2.5 text-right">% Share</th>
-                            <th className="py-1.5 px-2.5 text-right border-l border-[var(--border)]">Deals</th>
-                            <th className="py-1.5 px-2.5 text-right">ACV</th>
-                            <th className="py-1.5 px-2.5 text-right">% Share</th>
-                            <th className="py-1.5 px-2.5 text-right border-l border-[var(--border)]">Deals</th>
-                            <th className="py-1.5 px-2.5 text-right">ACV</th>
-                            <th className="py-1.5 px-2.5 text-right">% of Total</th>
+                          <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/30 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            <th className="py-1.5 !px-1 text-center border-l border-[var(--border)]">Deals</th>
+                            <th className="py-1.5 !px-1 text-center">ACV</th>
+                            <th className="py-1.5 !px-1 text-center">% Share</th>
+                            <th className="py-1.5 !px-1 text-center border-l border-[var(--border)]">Deals</th>
+                            <th className="py-1.5 !px-1 text-center">ACV</th>
+                            <th className="py-1.5 !px-1 text-center">% Share</th>
+                            <th className="py-1.5 !px-1 text-center border-l border-[var(--border)]">Deals</th>
+                            <th className="py-1.5 !px-1 text-center">ACV</th>
+                            <th className="py-1.5 !px-1 text-center">% of Total</th>
                           </tr>
                         </>
                       ) : metricMode === 'Amount' ? (
-                        <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                          <th className="py-2.5 px-3">Status</th>
-                          <th className="py-2.5 px-3 text-right">Large ACV (≥ {deal_size_split.threshold_label})</th>
-                          <th className="py-2.5 px-3 text-right">Large % Share</th>
-                          <th className="py-2.5 px-3 text-right border-l border-[var(--border)]">Small ACV (&lt; {deal_size_split.threshold_label})</th>
-                          <th className="py-2.5 px-3 text-right">Small % Share</th>
-                          <th className="py-2.5 px-3 text-right border-l border-[var(--border)]">Total ACV</th>
-                          <th className="py-2.5 px-3 text-right">% of Total</th>
+                        <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                          <th className="py-2.5 px-3 text-left">Status</th>
+                          <th className="py-2.5 px-2 text-center">Large ACV (≥ {deal_size_split.threshold_label})</th>
+                          <th className="py-2.5 px-2 text-center">Large % Share</th>
+                          <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Small ACV (&lt; {deal_size_split.threshold_label})</th>
+                          <th className="py-2.5 px-2 text-center">Small % Share</th>
+                          <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Total ACV</th>
+                          <th className="py-2.5 px-2 text-center">% of Total</th>
                         </tr>
                       ) : (
-                        <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                          <th className="py-2.5 px-3">Status</th>
-                          <th className="py-2.5 px-3 text-right">Large Deals (≥ {deal_size_split.threshold_label})</th>
-                          <th className="py-2.5 px-3 text-right">Large % Share</th>
-                          <th className="py-2.5 px-3 text-right border-l border-[var(--border)]">Small Deals (&lt; {deal_size_split.threshold_label})</th>
-                          <th className="py-2.5 px-3 text-right">Small % Share</th>
-                          <th className="py-2.5 px-3 text-right border-l border-[var(--border)]">Total Deals</th>
-                          <th className="py-2.5 px-3 text-right">% of Total</th>
+                        <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                          <th className="py-2.5 px-3 text-left">Status</th>
+                          <th className="py-2.5 px-2 text-center">Large Deals (≥ {deal_size_split.threshold_label})</th>
+                          <th className="py-2.5 px-2 text-center">Large % Share</th>
+                          <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Small Deals (&lt; {deal_size_split.threshold_label})</th>
+                          <th className="py-2.5 px-2 text-center">Small % Share</th>
+                          <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Total Deals</th>
+                          <th className="py-2.5 px-2 text-center">% of Total</th>
                         </tr>
                       )}
                     </thead>
-                    <tbody className="divide-y divide-[var(--border)] font-mono">
-                      {deal_size_split.statuses.map((st: any) => {
+                    {(() => {
+                      const renderDealSizeRow = (st: any) => {
                         const isTotal = st.status === 'Total'
                         const displayStatus = getApprovalStatusLabel(st.status)
                         const largeCountPct = st.total.count > 0 ? ((st.large.count / st.total.count) * 100).toFixed(1) : '0.0'
@@ -525,54 +535,54 @@ export default function Approvals() {
                           return (
                             <tr
                               key={st.status}
-                              className={`hover:bg-[var(--bg-secondary)]/70 transition-colors ${isTotal ? 'font-black bg-[var(--bg-secondary)]/30' : ''}`}
+                              className={`hover:bg-[var(--bg-secondary)]/70 transition-colors ${isTotal ? 'font-black bg-[var(--bg-secondary)]/30 h-11' : ''}`}
                             >
-                              <td className="py-2.5 px-3 font-sans font-semibold text-[var(--text-primary)]">
+                              <td className="py-2 !px-1.5 text-left font-sans font-semibold text-[var(--text-primary)]">
                                 {displayStatus}
                               </td>
                               <td
-                                className="py-2 px-2.5 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                                className="py-2 !px-1 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                                 onClick={() => handleCellClick({ approval_status: st.status_key || undefined, min_acv: deal_size_split.threshold }, `${displayStatus} Large Deals (≥ ${deal_size_split.threshold_label})`)}
                               >
                                 {formatNumber(st.large.count)}
                               </td>
                               <td
-                                className="py-2 px-2.5 text-right cursor-pointer hover:text-[var(--primary)] font-bold text-emerald-600 dark:text-emerald-400 transition-colors"
+                                className="py-2 !px-1 text-center cursor-pointer hover:text-[var(--primary)] font-bold text-emerald-600 dark:text-emerald-400 transition-colors whitespace-nowrap"
                                 onClick={() => handleCellClick({ approval_status: st.status_key || undefined, min_acv: deal_size_split.threshold }, `${displayStatus} Large Deals (≥ ${deal_size_split.threshold_label})`)}
                               >
                                 {formatCurrency(st.large.acv)}
                               </td>
-                              <td className="py-2 px-2.5 text-right text-[var(--text-muted)] font-sans">
+                              <td className="py-2 !px-1 text-center text-[var(--text-muted)] font-sans whitespace-nowrap">
                                 {st.large.pct_acv}%
                               </td>
                               <td
-                                className="py-2 px-2.5 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                                className="py-2 !px-1 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                                 onClick={() => handleCellClick({ approval_status: st.status_key || undefined, max_acv: deal_size_split.threshold }, `${displayStatus} Small Deals (< ${deal_size_split.threshold_label})`)}
                               >
                                 {formatNumber(st.small.count)}
                               </td>
                               <td
-                                className="py-2 px-2.5 text-right cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                                className="py-2 !px-1 text-center cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                                 onClick={() => handleCellClick({ approval_status: st.status_key || undefined, max_acv: deal_size_split.threshold }, `${displayStatus} Small Deals (< ${deal_size_split.threshold_label})`)}
                               >
                                 {formatCurrency(st.small.acv)}
                               </td>
-                              <td className="py-2 px-2.5 text-right text-[var(--text-muted)] font-sans">
+                              <td className="py-2 !px-1 text-center text-[var(--text-muted)] font-sans whitespace-nowrap">
                                 {st.small.pct_acv}%
                               </td>
                               <td
-                                className="py-2 px-2.5 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                                className="py-2 !px-1 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                                 onClick={() => handleCellClick({ approval_status: st.status_key || undefined }, `${displayStatus} All Deals`)}
                               >
                                 {formatNumber(st.total.count)}
                               </td>
                               <td
-                                className="py-2 px-2.5 text-right cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                                className="py-2 !px-1 text-center cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                                 onClick={() => handleCellClick({ approval_status: st.status_key || undefined }, `${displayStatus} All Deals`)}
                               >
                                 {formatCurrency(st.total.acv)}
                               </td>
-                              <td className="py-2 px-2.5 text-right text-[var(--text-muted)] font-sans">
+                              <td className="py-2 !px-1 text-center text-[var(--text-muted)] font-sans whitespace-nowrap">
                                 {totalAcvPct}%
                               </td>
                             </tr>
@@ -583,36 +593,36 @@ export default function Approvals() {
                           return (
                             <tr
                               key={st.status}
-                              className={`hover:bg-[var(--bg-secondary)]/70 transition-colors ${isTotal ? 'font-black bg-[var(--bg-secondary)]/30' : ''}`}
+                              className={`hover:bg-[var(--bg-secondary)]/70 transition-colors ${isTotal ? 'font-black bg-[var(--bg-secondary)]/30 h-11' : ''}`}
                             >
-                              <td className="py-2.5 px-3 font-sans font-semibold text-[var(--text-primary)]">
+                              <td className="py-2.5 px-3 text-left font-sans font-semibold text-[var(--text-primary)]">
                                 {displayStatus}
                               </td>
                               <td
-                                className="py-2.5 px-3 text-right cursor-pointer hover:text-[var(--primary)] font-bold text-emerald-600 dark:text-emerald-400 transition-colors"
+                                className="py-2.5 px-2 text-center cursor-pointer hover:text-[var(--primary)] font-bold text-emerald-600 dark:text-emerald-400 transition-colors whitespace-nowrap"
                                 onClick={() => handleCellClick({ approval_status: st.status_key || undefined, min_acv: deal_size_split.threshold }, `${displayStatus} Large Deals (≥ ${deal_size_split.threshold_label})`)}
                               >
                                 {formatCurrency(st.large.acv)}
                               </td>
-                              <td className="py-2.5 px-3 text-right text-[var(--text-muted)] font-sans">
+                              <td className="py-2.5 px-2 text-center text-[var(--text-muted)] font-sans whitespace-nowrap">
                                 {st.large.pct_acv}%
                               </td>
                               <td
-                                className="py-2.5 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                                className="py-2.5 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                                 onClick={() => handleCellClick({ approval_status: st.status_key || undefined, max_acv: deal_size_split.threshold }, `${displayStatus} Small Deals (< ${deal_size_split.threshold_label})`)}
                               >
                                 {formatCurrency(st.small.acv)}
                               </td>
-                              <td className="py-2.5 px-3 text-right text-[var(--text-muted)] font-sans">
+                              <td className="py-2.5 px-2 text-center text-[var(--text-muted)] font-sans whitespace-nowrap">
                                 {st.small.pct_acv}%
                               </td>
                               <td
-                                className="py-2.5 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                                className="py-2.5 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                                 onClick={() => handleCellClick({ approval_status: st.status_key || undefined }, `${displayStatus} All Deals`)}
                               >
                                 {formatCurrency(st.total.acv)}
                               </td>
-                              <td className="py-2.5 px-3 text-right text-[var(--text-muted)] font-sans">
+                              <td className="py-2.5 px-2 text-center text-[var(--text-muted)] font-sans whitespace-nowrap">
                                 {totalAcvPct}%
                               </td>
                             </tr>
@@ -622,42 +632,58 @@ export default function Approvals() {
                         return (
                           <tr
                             key={st.status}
-                            className={`hover:bg-[var(--bg-secondary)]/70 transition-colors ${isTotal ? 'font-black bg-[var(--bg-secondary)]/30' : ''}`}
+                            className={`hover:bg-[var(--bg-secondary)]/70 transition-colors ${isTotal ? 'font-black bg-[var(--bg-secondary)]/30 h-11' : ''}`}
                           >
-                            <td className="py-2.5 px-3 font-sans font-semibold text-[var(--text-primary)]">
+                            <td className="py-2.5 px-3 text-left font-sans font-semibold text-[var(--text-primary)]">
                               {displayStatus}
                             </td>
                             <td
-                              className="py-2.5 px-3 text-right cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                              className="py-2.5 px-2 text-center cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                               onClick={() => handleCellClick({ approval_status: st.status_key || undefined, min_acv: deal_size_split.threshold }, `${displayStatus} Large Deals (≥ ${deal_size_split.threshold_label})`)}
                             >
                               {formatNumber(st.large.count)}
                             </td>
-                            <td className="py-2.5 px-3 text-right text-[var(--text-muted)] font-sans">
+                            <td className="py-2.5 px-2 text-center text-[var(--text-muted)] font-sans whitespace-nowrap">
                               {largeCountPct}%
                             </td>
                             <td
-                              className="py-2.5 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                              className="py-2.5 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                               onClick={() => handleCellClick({ approval_status: st.status_key || undefined, max_acv: deal_size_split.threshold }, `${displayStatus} Small Deals (< ${deal_size_split.threshold_label})`)}
                             >
                               {formatNumber(st.small.count)}
                             </td>
-                            <td className="py-2.5 px-3 text-right text-[var(--text-muted)] font-sans">
+                            <td className="py-2.5 px-2 text-center text-[var(--text-muted)] font-sans whitespace-nowrap">
                               {smallCountPct}%
                             </td>
                             <td
-                              className="py-2.5 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors"
+                              className="py-2.5 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] font-bold text-[var(--text-primary)] transition-colors whitespace-nowrap"
                               onClick={() => handleCellClick({ approval_status: st.status_key || undefined }, `${displayStatus} All Deals`)}
                             >
                               {formatNumber(st.total.count)}
                             </td>
-                            <td className="py-2.5 px-3 text-right text-[var(--text-muted)] font-sans">
+                            <td className="py-2.5 px-2 text-center text-[var(--text-muted)] font-sans whitespace-nowrap">
                               {totalCountPct}%
                             </td>
                           </tr>
                         )
-                      })}
-                    </tbody>
+                      }
+
+                      const bodyRows = deal_size_split.statuses.filter((s: any) => s.status !== 'Total')
+                      const totalRows = deal_size_split.statuses.filter((s: any) => s.status === 'Total')
+
+                      return (
+                        <>
+                          <tbody className="divide-y divide-[var(--border)] font-mono">
+                            {bodyRows.map(renderDealSizeRow)}
+                          </tbody>
+                          {totalRows.length > 0 && (
+                            <tfoot className="font-mono border-t-2 border-[var(--border)]">
+                              {totalRows.map(renderDealSizeRow)}
+                            </tfoot>
+                          )}
+                        </>
+                      )
+                    })()}
                   </table>
                 </div>
               </div>
@@ -769,7 +795,7 @@ export default function Approvals() {
             </div>
           }
         />
-        <CardRow template="max-content minmax(0, 1fr)" minHeight="360px">
+        <CardRow template="minmax(0, 1.25fr) minmax(0, 1fr)">
           <Card className="p-5 border border-[var(--border)] hover:border-[var(--primary)] transition-colors h-full flex flex-col justify-between">
             <div className="flex-1 flex flex-col min-h-0">
               <div className="flex items-center justify-between gap-3 mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
@@ -778,34 +804,34 @@ export default function Approvals() {
                 </h3>
               </div>
 
-            <div className="overflow-x-auto">
-              <table className="data-table text-xs text-left" style={{ width: 'max-content', minWidth: '100%' }}>
+            <div className="overflow-x-auto flex-1 flex flex-col">
+              <table className="data-table w-full text-xs sm:text-sm text-left h-full" style={{ width: '100%', height: '100%' }}>
                 <thead>
                   {metricMode === 'Both' ? (
-                    <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      <th className="py-2.5 px-3">{coverageTab === 'category' ? 'Forecast Category' : coverageTab === 'region' ? 'Region' : 'Business Unit'}</th>
-                      <th className="py-2.5 px-3 text-right">Approved Deals</th>
-                      <th className="py-2.5 px-3 text-right">Approved ACV</th>
-                      <th className="py-2.5 px-3 text-right border-l border-[var(--border)]">Total Deals</th>
-                      <th className="py-2.5 px-3 text-right">Total ACV</th>
-                      <th className="py-2.5 px-3 text-center border-l border-[var(--border)]">Approval %</th>
-                      <th className="py-2.5 px-3 text-right">Gap to Benchmark</th>
+                    <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <th className="py-2.5 px-3 text-left">{coverageTab === 'category' ? 'Forecast Category' : coverageTab === 'region' ? 'Region' : 'Business Unit'}</th>
+                      <th className="py-2.5 px-2 text-center">Approved Deals</th>
+                      <th className="py-2.5 px-2 text-center">Approved ACV</th>
+                      <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Total Deals</th>
+                      <th className="py-2.5 px-2 text-center">Total ACV</th>
+                      <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Approval %</th>
+                      <th className="py-2.5 px-2 text-center">Gap to Benchmark</th>
                     </tr>
                   ) : metricMode === 'Amount' ? (
-                    <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      <th className="py-2.5 px-3">{coverageTab === 'category' ? 'Forecast Category' : coverageTab === 'region' ? 'Region' : 'Business Unit'}</th>
-                      <th className="py-2.5 px-3 text-right">Approved ACV</th>
-                      <th className="py-2.5 px-3 text-right border-l border-[var(--border)]">Total ACV</th>
-                      <th className="py-2.5 px-3 text-center border-l border-[var(--border)]">Approval %</th>
-                      <th className="py-2.5 px-3 text-right">Gap to Benchmark</th>
+                    <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <th className="py-2.5 px-3 text-left">{coverageTab === 'category' ? 'Forecast Category' : coverageTab === 'region' ? 'Region' : 'Business Unit'}</th>
+                      <th className="py-2.5 px-2 text-center">Approved ACV</th>
+                      <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Total ACV</th>
+                      <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Approval %</th>
+                      <th className="py-2.5 px-2 text-center">Gap to Benchmark</th>
                     </tr>
                   ) : (
-                    <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      <th className="py-2.5 px-3">{coverageTab === 'category' ? 'Forecast Category' : coverageTab === 'region' ? 'Region' : 'Business Unit'}</th>
-                      <th className="py-2.5 px-3 text-right">Approved Deals</th>
-                      <th className="py-2.5 px-3 text-right border-l border-[var(--border)]">Total Deals</th>
-                      <th className="py-2.5 px-3 text-center border-l border-[var(--border)]">Approval %</th>
-                      <th className="py-2.5 px-3 text-right">Gap to Benchmark</th>
+                    <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <th className="py-2.5 px-3 text-left">{coverageTab === 'category' ? 'Forecast Category' : coverageTab === 'region' ? 'Region' : 'Business Unit'}</th>
+                      <th className="py-2.5 px-2 text-center">Approved Deals</th>
+                      <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Total Deals</th>
+                      <th className="py-2.5 px-2 text-center border-l border-[var(--border)]">Approval %</th>
+                      <th className="py-2.5 px-2 text-center">Gap to Benchmark</th>
                     </tr>
                   )}
                 </thead>
@@ -857,46 +883,46 @@ export default function Approvals() {
                             className="hover:bg-[var(--bg-secondary)]/70 transition-colors"
                           >
                             <td
-                              className="py-2.5 px-3 font-sans font-semibold text-[var(--text-primary)] cursor-pointer hover:text-[var(--primary)]"
+                              className="py-2.5 px-3 text-left font-sans font-semibold text-[var(--text-primary)] cursor-pointer hover:text-[var(--primary)]"
                               onClick={() => handleCellClick({ ...filterParam }, `${displayName} All Deals`)}
                             >
                               {displayName}
                             </td>
                             <td
-                              className="py-2.5 px-3 text-right font-bold cursor-pointer hover:text-[var(--primary)] text-emerald-600 dark:text-emerald-400 transition-colors"
+                              className="py-2.5 px-2 text-center font-bold cursor-pointer hover:text-[var(--primary)] text-emerald-600 dark:text-emerald-400 transition-colors"
                               onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                             >
                               {formatNumber(item.approved_count)}
                             </td>
                             <td
-                              className="py-2.5 px-3 text-right font-bold cursor-pointer hover:text-[var(--primary)] text-emerald-600 dark:text-emerald-400 transition-colors"
+                              className="py-2.5 px-2 text-center font-bold cursor-pointer hover:text-[var(--primary)] text-emerald-600 dark:text-emerald-400 transition-colors"
                               onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                             >
                               {formatCurrency(item.approved_acv)}
                             </td>
                             <td
-                              className="py-2.5 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] text-[var(--text-secondary)] transition-colors"
+                              className="py-2.5 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] text-[var(--text-secondary)] transition-colors"
                               onClick={() => handleCellClick({ ...filterParam }, `${displayName} All Deals`)}
                             >
                               {formatNumber(item.total_count)}
                             </td>
                             <td
-                              className="py-2.5 px-3 text-right cursor-pointer hover:text-[var(--primary)] text-[var(--text-secondary)] transition-colors"
+                              className="py-2.5 px-2 text-center cursor-pointer hover:text-[var(--primary)] text-[var(--text-secondary)] transition-colors"
                               onClick={() => handleCellClick({ ...filterParam }, `${displayName} All Deals`)}
                             >
                               {formatCurrency(item.total_acv)}
                             </td>
                             <td
-                              className="py-2 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] transition-colors col-num"
+                              className="py-2 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] transition-colors"
                               onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                             >
                               <span className="font-bold text-[var(--text-primary)] tabular-nums">{item.coverage_pct}%</span>
                             </td>
                             <td
-                              className="py-2 px-3 text-right cursor-pointer hover:text-[var(--primary)] transition-colors col-num"
+                              className="py-2 px-2 text-center cursor-pointer hover:text-[var(--primary)] transition-colors"
                               onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                             >
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${gapBadge}`}>
+                              <span className={`px-2 py-0.5 rounded text-xs font-bold ${gapBadge}`}>
                                 {item.gap > 0 ? `+${item.gap}%` : `${item.gap}%`}
                               </span>
                             </td>
@@ -911,34 +937,34 @@ export default function Approvals() {
                             className="hover:bg-[var(--bg-secondary)]/70 transition-colors"
                           >
                             <td
-                              className="py-2 px-3 font-sans font-semibold text-[var(--text-primary)] cursor-pointer hover:text-[var(--primary)] col-label"
+                              className="py-2 px-3 text-left font-sans font-semibold text-[var(--text-primary)] cursor-pointer hover:text-[var(--primary)]"
                               onClick={() => handleCellClick({ ...filterParam }, `${displayName} All Deals`)}
                             >
                               {displayName}
                             </td>
                             <td
-                              className="py-2 px-3 text-right font-bold cursor-pointer hover:text-[var(--primary)] text-emerald-600 dark:text-emerald-400 transition-colors col-num"
+                              className="py-2 px-2 text-center font-bold cursor-pointer hover:text-[var(--primary)] text-emerald-600 dark:text-emerald-400 transition-colors"
                               onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                             >
                               {formatCurrency(item.approved_acv)}
                             </td>
                             <td
-                              className="py-2 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] text-[var(--text-secondary)] transition-colors col-num"
+                              className="py-2 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] text-[var(--text-secondary)] transition-colors"
                               onClick={() => handleCellClick({ ...filterParam }, `${displayName} All Deals`)}
                             >
                               {formatCurrency(item.total_acv)}
                             </td>
                             <td
-                              className="py-2 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] transition-colors col-num"
+                              className="py-2 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] transition-colors"
                               onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                             >
                               <span className="font-bold text-[var(--text-primary)] tabular-nums">{item.coverage_pct}%</span>
                             </td>
                             <td
-                              className="py-2 px-3 text-right cursor-pointer hover:text-[var(--primary)] transition-colors col-num"
+                              className="py-2 px-2 text-center cursor-pointer hover:text-[var(--primary)] transition-colors"
                               onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                             >
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${gapBadge}`}>
+                              <span className={`px-2 py-0.5 rounded text-xs font-bold ${gapBadge}`}>
                                 {item.gap > 0 ? `+${item.gap}%` : `${item.gap}%`}
                               </span>
                             </td>
@@ -952,34 +978,34 @@ export default function Approvals() {
                           className="hover:bg-[var(--bg-secondary)]/70 transition-colors"
                         >
                           <td
-                            className="py-2 px-3 font-sans font-semibold text-[var(--text-primary)] cursor-pointer hover:text-[var(--primary)] col-label"
+                            className="py-2 px-3 text-left font-sans font-semibold text-[var(--text-primary)] cursor-pointer hover:text-[var(--primary)]"
                             onClick={() => handleCellClick({ ...filterParam }, `${displayName} All Deals`)}
                           >
                             {displayName}
                           </td>
                           <td
-                            className="py-2 px-3 text-right font-bold cursor-pointer hover:text-[var(--primary)] text-emerald-600 dark:text-emerald-400 transition-colors col-num"
+                            className="py-2 px-2 text-center font-bold cursor-pointer hover:text-[var(--primary)] text-emerald-600 dark:text-emerald-400 transition-colors"
                             onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                           >
                             {formatNumber(item.approved_count)}
                           </td>
                           <td
-                            className="py-2 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] text-[var(--text-secondary)] transition-colors col-num"
+                            className="py-2 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] text-[var(--text-secondary)] transition-colors"
                             onClick={() => handleCellClick({ ...filterParam }, `${displayName} All Deals`)}
                           >
                             {formatNumber(item.total_count)}
                           </td>
                           <td
-                            className="py-2 px-3 text-right border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] transition-colors col-num"
+                            className="py-2 px-2 text-center border-l border-[var(--border)] cursor-pointer hover:text-[var(--primary)] transition-colors"
                             onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                           >
                             <span className="font-bold text-[var(--text-primary)] tabular-nums">{dealApprovalPct}%</span>
                           </td>
                           <td
-                            className="py-2.5 px-3 text-right cursor-pointer hover:text-[var(--primary)] transition-colors"
+                            className="py-2.5 px-2 text-center cursor-pointer hover:text-[var(--primary)] transition-colors"
                             onClick={() => handleCellClick({ ...filterParam, approval_status: 'Approved' }, `${displayName} Approved Deals`)}
                           >
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${countGapBadge}`}>
+                            <span className={`px-2 py-0.5 rounded text-xs font-bold ${countGapBadge}`}>
                               {countGap > 0 ? `+${countGap}%` : `${countGap}%`}
                             </span>
                           </td>
@@ -1123,20 +1149,30 @@ export default function Approvals() {
 
                   <div className="flex-1 min-h-0">
                     <ScrollList maxHeight="320px">
-                      <table className="data-table w-full text-xs text-left">
-                        <thead className="sticky top-0 bg-[var(--bg-card)] border-b border-[var(--border)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <table className="data-table w-full table-fixed text-xs text-left" style={{ width: '100%' }}>
+                        <colgroup>
+                          <col style={{ width: '17%' }} />
+                          <col style={{ width: '12%' }} />
+                          <col style={{ width: '15%' }} />
+                          <col style={{ width: '13%' }} />
+                          <col style={{ width: '13%' }} />
+                          <col style={{ width: '11%' }} />
+                          <col style={{ width: '12%' }} />
+                          <col style={{ width: '7%' }} />
+                        </colgroup>
+                        <thead className="sticky top-0 bg-[var(--bg-card)] border-b border-[var(--border)] text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
                           <tr>
-                            <th className="py-2 px-2.5">Opportunity</th>
-                            <th className="py-2 px-2.5">Account</th>
-                            <th className="py-2 px-2.5 text-right">ACV</th>
-                            <th className="py-2 px-2.5">Approval</th>
-                            <th className="py-2 px-2.5">Owner</th>
-                            <th className="py-2 px-2.5">Region</th>
-                            <th className="py-2 px-2.5 text-right">Close Date</th>
-                            <th className="py-2 px-2.5 text-right">Days to close</th>
+                            <th className="py-2 px-2 text-left">Opportunity</th>
+                            <th className="py-2 px-1.5 text-center">Account</th>
+                            <th className="py-2 px-1.5 text-center">ACV</th>
+                            <th className="py-2 px-1.5 text-center">Approval</th>
+                            <th className="py-2 px-1.5 text-center">Owner</th>
+                            <th className="py-2 px-1.5 text-center">Region</th>
+                            <th className="py-2 px-1.5 text-center">Close Date</th>
+                            <th className="py-2 px-1.5 text-center">Days to close</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[var(--border)] font-mono text-[11px]">
+                        <tbody className="divide-y divide-[var(--border)] font-mono text-xs">
                           {filteredCommitDeals.length === 0 ? (
                             <tr>
                               <td colSpan={8} className="py-8 text-center text-[var(--text-muted)] italic font-sans">
@@ -1150,34 +1186,34 @@ export default function Approvals() {
                                 className="hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer"
                                 onClick={() => setSelectedOppId(d.opportunity_id_18)}
                               >
-                                <td className="py-2 px-2.5 font-sans font-semibold text-[var(--text-primary)] max-w-[160px] truncate" title={d.opportunity_name}>
+                                <td className="py-2 px-2 text-left font-sans font-semibold text-[var(--text-primary)] truncate" title={d.opportunity_name}>
                                   {d.opportunity_name}
                                 </td>
-                                <td className="py-2 px-2.5 font-sans text-[var(--text-secondary)] max-w-[120px] truncate" title={d.account_name}>
+                                <td className="py-2 px-1.5 text-center font-sans text-[var(--text-secondary)] truncate" title={d.account_name}>
                                   {d.account_name}
                                 </td>
-                                <td className="py-2 px-2.5 text-right font-bold text-rose-600 dark:text-rose-400">
+                                <td className="py-2 px-1.5 text-center font-bold whitespace-nowrap text-rose-600 dark:text-rose-400">
                                   {formatCurrency(d.forecast_acv_amount)}
                                 </td>
-                                <td className="py-2 px-2.5 font-sans">
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                <td className="py-2 px-1.5 text-center font-sans whitespace-normal leading-tight">
+                                  <span className={`inline-block px-1.5 py-0.5 rounded text-xs font-bold ${
                                     d.approval_status_key === 'Pending Approval' || d.approval_status === 'Pending Approval' ? 'bg-amber-500/10 text-amber-600' : 'bg-slate-500/10 text-slate-600'
                                   }`}>
                                     {getApprovalStatusLabel(d.approval_status)}
                                   </span>
                                 </td>
-                                <td className="py-2 px-2.5 font-sans text-[var(--text-muted)] truncate max-w-[90px]">
+                                <td className="py-2 px-1.5 text-center font-sans text-[var(--text-muted)] whitespace-normal break-words leading-tight">
                                   {d.owner || d.opportunity_owner}
                                 </td>
-                                <td className="py-2 px-2.5 font-sans text-[var(--text-muted)] truncate max-w-[90px]">
+                                <td className="py-2 px-1.5 text-center font-sans text-[var(--text-muted)] whitespace-normal leading-tight">
                                   {d.region || d.sub_region}
                                 </td>
-                                <td className="py-2 px-2.5 text-right text-[var(--text-muted)]">
+                                <td className="py-2 px-1.5 text-center whitespace-nowrap text-[var(--text-muted)]">
                                   {d.close_date || '—'}
                                 </td>
-                                <td className="py-2 px-2.5 text-right">
+                                <td className="py-2 px-1.5 text-center whitespace-nowrap">
                                   {d.days_to_close != null ? (
-                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                    <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${
                                       d.days_to_close < 0 ? 'bg-red-500/10 text-red-600' : d.days_to_close <= 14 ? 'bg-amber-500/10 text-amber-600' : 'bg-slate-500/10 text-slate-600'
                                     }`}>
                                       {d.days_to_close < 0 ? 'Past due' : `${d.days_to_close}d`}
@@ -1214,17 +1250,24 @@ export default function Approvals() {
 
                   <div className="flex-1 min-h-0">
                     <ScrollList maxHeight="320px">
-                      <table className="data-table w-full text-xs text-left">
-                        <thead className="sticky top-0 bg-[var(--bg-card)] border-b border-[var(--border)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <table className="data-table w-full table-fixed text-xs text-left" style={{ width: '100%' }}>
+                        <colgroup>
+                          <col style={{ width: '32%' }} />
+                          <col style={{ width: '17%' }} />
+                          <col style={{ width: '16%' }} />
+                          <col style={{ width: '17%' }} />
+                          <col style={{ width: '18%' }} />
+                        </colgroup>
+                        <thead className="sticky top-0 bg-[var(--bg-card)] border-b border-[var(--border)] text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
                           <tr>
-                            <th className="py-2 px-2.5">Deal</th>
-                            <th className="py-2 px-2.5 text-right">ACV</th>
-                            <th className="py-2 px-2.5 text-right">Ageing</th>
-                            <th className="py-2 px-2.5">Waiting Since</th>
-                            <th className="py-2 px-2.5">Owner</th>
+                            <th className="py-2 px-2.5 text-left">Deal</th>
+                            <th className="py-2 px-2 text-center">ACV</th>
+                            <th className="py-2 px-2 text-center">Ageing</th>
+                            <th className="py-2 px-2 text-center">Waiting Since</th>
+                            <th className="py-2 px-2 text-center">Owner</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[var(--border)] font-mono text-[11px]">
+                        <tbody className="divide-y divide-[var(--border)] font-mono text-xs">
                           {pending_ageing.deals?.length === 0 ? (
                             <tr>
                               <td colSpan={5} className="py-8 text-center text-[var(--text-muted)] italic font-sans">
@@ -1238,24 +1281,24 @@ export default function Approvals() {
                                 className="hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer"
                                 onClick={() => setSelectedOppId(d.opportunity_id_18)}
                               >
-                                <td className="py-2 px-2.5 font-sans font-semibold text-[var(--text-primary)] max-w-[150px] truncate" title={d.opportunity_name}>
-                                  <div>{d.opportunity_name}</div>
-                                  <div className="text-[10px] text-[var(--text-muted)] truncate">{d.account_name}</div>
+                                <td className="py-2 px-2.5 text-left font-sans font-semibold text-[var(--text-primary)] truncate" title={d.opportunity_name}>
+                                  <div className="truncate">{d.opportunity_name}</div>
+                                  <div className="text-xs text-[var(--text-muted)] truncate">{d.account_name}</div>
                                 </td>
-                                <td className="py-2 px-2.5 text-right font-bold text-amber-600 dark:text-amber-400">
+                                <td className="py-2 px-2 text-center font-bold whitespace-nowrap text-amber-600 dark:text-amber-400">
                                   {formatCurrency(d.forecast_acv_amount)}
                                 </td>
-                                <td className="py-2 px-2.5 text-right">
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                <td className="py-2 px-2 text-center whitespace-nowrap">
+                                  <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${
                                     d.days_pending >= 14 ? 'bg-rose-500/10 text-rose-600' : 'bg-amber-500/10 text-amber-600'
                                   }`}>
                                     {d.days_pending}d pending
                                   </span>
                                 </td>
-                                <td className="py-2 px-2.5 text-[var(--text-muted)]">
+                                <td className="py-2 px-2 text-center whitespace-nowrap text-[var(--text-muted)]">
                                   {d.pending_since ? formatDate(d.pending_since) : '—'}
                                 </td>
-                                <td className="py-2 px-2.5 font-sans text-[var(--text-muted)] truncate max-w-[90px]">
+                                <td className="py-2 px-2 text-center font-sans text-[var(--text-muted)] whitespace-normal leading-tight">
                                   {d.owner || d.opportunity_owner}
                                 </td>
                               </tr>
@@ -1399,26 +1442,26 @@ export default function Approvals() {
                     {items.map((m: any, idx: number) => (
                       <div 
                         key={idx}
-                        className="grid grid-cols-[1fr_24px_1fr_54px_116px] items-center gap-x-3.5 py-1.5 px-2 rounded-md hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer text-xs"
+                        className="grid grid-cols-[1fr_24px_1fr_64px_110px] items-center gap-x-2.5 py-1.5 px-2 rounded-md hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer text-xs"
                         onClick={() => {
                           if (m.deal_ids && m.deal_ids.length > 0) {
                             handleCellClick({ approval_status: m.to_status }, `${title}: From ${m.from_status} → ${m.to_status}`);
                           }
                         }}
                       >
-                        <div className="flex items-center min-w-0">
+                        <div className="flex items-center justify-start min-w-0">
                           {renderStatus(m.from_status)}
                         </div>
                         <div className="flex items-center justify-center text-[var(--text-muted)] font-bold">
                           →
                         </div>
-                        <div className="flex items-center min-w-0">
+                        <div className="flex items-center justify-center min-w-0">
                           {renderStatus(m.to_status)}
                         </div>
-                        <div className="text-right font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                        <div className="text-center font-bold font-mono text-[var(--text-primary)] tabular-nums">
                           {m.count}
                         </div>
-                        <div className="text-right font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                        <div className="text-center font-bold font-mono text-[var(--text-primary)] tabular-nums">
                           {formatCurrency(m.acv)}
                         </div>
                       </div>
@@ -1453,9 +1496,9 @@ export default function Approvals() {
                   ) : undefined
                 }
               />
-              <CardRow template="max-content minmax(0, 1fr)">
+              <CardRow template="minmax(0, 1.15fr) minmax(0, 1fr)">
                 {/* Table of changes */}
-                <Card className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors h-full min-w-[420px]">
+                <Card className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors h-full min-w-0">
                   <div className="flex-1 flex flex-col min-h-0">
                     <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
                       <h3 className="font-bold text-xs uppercase tracking-wider text-[var(--text-primary)]">Status transition log</h3>
@@ -1465,12 +1508,12 @@ export default function Approvals() {
                     </div>
 
                     {/* Table Header */}
-                    <div className="grid grid-cols-[1fr_24px_1fr_54px_116px] items-center gap-x-3.5 py-2 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 rounded-t-lg shrink-0">
-                      <div>From status</div>
+                    <div className="grid grid-cols-[1fr_24px_1fr_64px_110px] items-center gap-x-2.5 py-2 px-2 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 rounded-t-lg shrink-0">
+                      <div className="text-left">From status</div>
                       <div className="text-center"></div>
-                      <div>To status</div>
-                      <div className="text-right">Deals</div>
-                      <div className="text-right">ACV</div>
+                      <div className="text-center">To status</div>
+                      <div className="text-center">Deals</div>
+                      <div className="text-center">ACV</div>
                     </div>
 
                     <div className="flex-1 overflow-y-auto space-y-4 py-1 min-h-0">
@@ -1503,10 +1546,10 @@ export default function Approvals() {
                     </div>
 
                     {/* Totals Row */}
-                    <div className="mt-3 pt-2.5 border-t-2 border-[var(--border)] grid grid-cols-[1fr_24px_1fr_54px_116px] items-center gap-x-3.5 px-2 text-xs font-black text-[var(--text-primary)] bg-[var(--bg-secondary)]/30 rounded-b-lg shrink-0">
-                      <div className="col-span-3">Total Changes</div>
-                      <div className="text-right font-mono tabular-nums">{totalDeals}</div>
-                      <div className="text-right font-mono tabular-nums">{formatCurrency(totalACV)}</div>
+                    <div className="mt-3 pt-2.5 border-t-2 border-[var(--border)] grid grid-cols-[1fr_24px_1fr_64px_110px] items-center gap-x-2.5 px-2 text-xs font-black text-[var(--text-primary)] bg-[var(--bg-secondary)]/30 rounded-b-lg shrink-0">
+                      <div className="col-span-3 text-left">Total Changes</div>
+                      <div className="text-center font-mono tabular-nums">{totalDeals}</div>
+                      <div className="text-center font-mono tabular-nums">{formatCurrency(totalACV)}</div>
                     </div>
                   </div>
                 </Card>

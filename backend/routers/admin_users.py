@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
-from backend.config import settings
+from backend.config import settings, mask_identifier
 from backend.database import get_db
 from backend.models.user import User, UserAlias, OwnerSyncAlert
 from backend.models.opportunity import Opportunity
@@ -128,6 +128,11 @@ def list_users(
             "aliases": aliases,
             "deal_count": deal_count,
             "last_login": u.last_login.isoformat() if u.last_login else None,
+            "last_sso_login": u.last_sso_login.isoformat() if u.last_sso_login else None,
+            "sso_provider": u.sso_provider,
+            "sso_linked": bool(u.sso_subject),
+            "sso_subject_masked": mask_identifier(u.sso_subject) or None,
+            "sso_tenant_masked": mask_identifier(u.sso_tenant_id) or None,
             "created_at": u.created_at.isoformat() if u.created_at else None,
         })
 
@@ -488,6 +493,47 @@ def delete_user_alias(
         db.delete(alias)
         db.commit()
     return {"status": "alias_deleted"}
+
+
+@router.post("/users/{user_id}/reset-sso-link")
+def reset_user_sso_link(
+    user_id: str,
+    ctx: UserContext = Depends(require_admin_context),
+    db: Session = Depends(get_db),
+):
+    """Admin-only: clear bound Microsoft Entra oid/tid so the user can re-bind on next SSO login."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    prev_oid_masked = mask_identifier(user.sso_subject)
+    prev_tid_masked = mask_identifier(user.sso_tenant_id)
+    was_linked = bool(user.sso_subject)
+
+    user.sso_subject = None
+    user.sso_tenant_id = None
+    user.sso_provider = None
+    db.commit()
+    db.refresh(user)
+
+    log_audit_event(
+        db,
+        "sso_link_reset",
+        user_id=user.id,
+        user_email=user.email,
+        details={
+            "reset_by": ctx.email,
+            "was_linked": was_linked,
+            "previous_oid_masked": prev_oid_masked or None,
+            "previous_tenant_masked": prev_tid_masked or None,
+        },
+    )
+    return {
+        "status": "sso_link_reset",
+        "user_id": user.id,
+        "email": user.email,
+        "sso_linked": False,
+    }
 
 
 @router.post("/kam-list/upload")

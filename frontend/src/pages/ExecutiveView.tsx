@@ -622,35 +622,35 @@ export default function ExecutiveView() {
             </h2>
             <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="text-[11px] font-medium text-slate-500 hover:text-[#00A3AD] transition-colors no-print cursor-pointer">↑ Top</button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="exec-table text-xs text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="px-4 py-2">Forecast Category</th>
-                  <th className="px-4 py-2 text-right">Deals</th>
-                  <th className="px-4 py-2 text-right">ACV (USD)</th>
-                  <th className="px-4 py-2 text-right">% of Total ACV</th>
+                  <th className="px-4 py-2 text-left">Forecast Category</th>
+                  <th className="px-4 py-2 text-center">Deals</th>
+                  <th className="px-4 py-2 text-center">ACV (USD)</th>
+                  <th className="px-4 py-2 text-center">% of Total ACV</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {catRows.map(r => (
                   <tr key={r.key} className="hover:bg-slate-50/50">
-                    <td className="px-4 py-2 font-medium text-slate-800">
+                    <td className="px-4 py-2 text-left font-medium text-slate-800">
                       <div>{r.label}</div>
-                      {r.hint && <div className="text-[10px] text-slate-500 font-normal mt-0.5">{r.hint}</div>}
+                      {r.hint && <div className="text-xs text-slate-500 font-normal mt-0.5">{r.hint}</div>}
                     </td>
-                    <td className="px-4 py-2 text-right tabular-nums text-slate-700">{formatNumber(r.count)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums font-semibold text-slate-900">{formatCurrency(r.acv)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums text-slate-600">{r.pct.toFixed(1)}%</td>
+                    <td className="px-4 py-2 text-center tabular-nums text-slate-700">{formatNumber(r.count)}</td>
+                    <td className="px-4 py-2 text-center tabular-nums font-semibold text-slate-900">{formatCurrency(r.acv)}</td>
+                    <td className="px-4 py-2 text-center tabular-nums text-slate-600">{r.pct.toFixed(1)}%</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="bg-slate-100/80 font-bold border-t-2 border-slate-300 text-slate-900">
-                  <td className="px-4 py-2.5">Total Renewals</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{formatNumber(catSumCount)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums text-[#12284C]">{formatCurrency(catSumAcv)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">100.0%</td>
+                  <td className="px-4 py-2.5 text-left">Total Renewals</td>
+                  <td className="px-4 py-2.5 text-center tabular-nums">{formatNumber(catSumCount)}</td>
+                  <td className="px-4 py-2.5 text-center tabular-nums text-[#12284C]">{formatCurrency(catSumAcv)}</td>
+                  <td className="px-4 py-2.5 text-center tabular-nums">100.0%</td>
                 </tr>
               </tfoot>
             </table>
@@ -667,52 +667,52 @@ export default function ExecutiveView() {
             </h2>
             <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="text-[11px] font-medium text-slate-500 hover:text-[#00A3AD] transition-colors no-print cursor-pointer">↑ Top</button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="exec-table text-xs text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="px-4 py-2">Baseline Comparison</th>
-                  <th className="px-4 py-2">Prior Snapshot Date</th>
-                  <th className="px-4 py-2 text-right">Deals Change</th>
-                  <th className="px-4 py-2 text-right">ACV Change (USD)</th>
+                  <th className="px-4 py-2 text-left">Baseline Comparison</th>
+                  <th className="px-4 py-2 text-center">Prior Snapshot Date</th>
+                  <th className="px-4 py-2 text-center">Deals Change</th>
+                  <th className="px-4 py-2 text-center">ACV Change (USD)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 <tr className="hover:bg-slate-50/50">
-                  <td className="px-4 py-2 font-medium text-slate-800">Movement vs. Yesterday</td>
-                  <td className="px-4 py-2 text-slate-500">{deltaYesterday ? formatDate(deltaYesterday.snapshot_date || '') : '—'}</td>
+                  <td className="px-4 py-2 text-left font-medium text-slate-800">Movement vs. Yesterday</td>
+                  <td className="px-4 py-2 text-center text-slate-500">{deltaYesterday ? formatDate(deltaYesterday.snapshot_date || '') : '—'}</td>
                   {deltaYesterday ? (
                     <>
-                      <td className={`px-4 py-2 text-right tabular-nums font-semibold ${deltaYesterday.count < 0 ? 'text-rose-600' : deltaYesterday.count > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
+                      <td className={`px-4 py-2 text-center tabular-nums font-semibold ${deltaYesterday.count < 0 ? 'text-rose-600' : deltaYesterday.count > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
                         {deltaYesterday.count > 0 ? `+${deltaYesterday.count}` : deltaYesterday.count}
                       </td>
-                      <td className={`px-4 py-2 text-right tabular-nums font-semibold ${deltaYesterday.acv < 0 ? 'text-rose-600' : deltaYesterday.acv > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
+                      <td className={`px-4 py-2 text-center tabular-nums font-semibold ${deltaYesterday.acv < 0 ? 'text-rose-600' : deltaYesterday.acv > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
                         {deltaYesterday.acv >= 0 ? `+${formatCurrency(deltaYesterday.acv)}` : `-${formatCurrency(Math.abs(deltaYesterday.acv))}`}
                       </td>
                     </>
                   ) : (
                     <>
-                      <td className="px-4 py-2 text-right text-slate-400 font-normal">n/a</td>
-                      <td className="px-4 py-2 text-right text-slate-400 font-normal">n/a</td>
+                      <td className="px-4 py-2 text-center text-slate-400 font-normal">n/a</td>
+                      <td className="px-4 py-2 text-center text-slate-400 font-normal">n/a</td>
                     </>
                   )}
                 </tr>
                 <tr className="hover:bg-slate-50/50">
-                  <td className="px-4 py-2 font-medium text-slate-800">Movement vs. Last Week</td>
-                  <td className="px-4 py-2 text-slate-500">{deltaLastWeek ? formatDate(deltaLastWeek.snapshot_date || '') : '—'}</td>
+                  <td className="px-4 py-2 text-left font-medium text-slate-800">Movement vs. Last Week</td>
+                  <td className="px-4 py-2 text-center text-slate-500">{deltaLastWeek ? formatDate(deltaLastWeek.snapshot_date || '') : '—'}</td>
                   {deltaLastWeek ? (
                     <>
-                      <td className={`px-4 py-2 text-right tabular-nums font-semibold ${deltaLastWeek.count < 0 ? 'text-rose-600' : deltaLastWeek.count > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
+                      <td className={`px-4 py-2 text-center tabular-nums font-semibold ${deltaLastWeek.count < 0 ? 'text-rose-600' : deltaLastWeek.count > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
                         {deltaLastWeek.count > 0 ? `+${deltaLastWeek.count}` : deltaLastWeek.count}
                       </td>
-                      <td className={`px-4 py-2 text-right tabular-nums font-semibold ${deltaLastWeek.acv < 0 ? 'text-rose-600' : deltaLastWeek.acv > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
+                      <td className={`px-4 py-2 text-center tabular-nums font-semibold ${deltaLastWeek.acv < 0 ? 'text-rose-600' : deltaLastWeek.acv > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
                         {deltaLastWeek.acv >= 0 ? `+${formatCurrency(deltaLastWeek.acv)}` : `-${formatCurrency(Math.abs(deltaLastWeek.acv))}`}
                       </td>
                     </>
                   ) : (
                     <>
-                      <td className="px-4 py-2 text-right text-slate-400 font-normal">n/a</td>
-                      <td className="px-4 py-2 text-right text-slate-400 font-normal">n/a</td>
+                      <td className="px-4 py-2 text-center text-slate-400 font-normal">n/a</td>
+                      <td className="px-4 py-2 text-center text-slate-400 font-normal">n/a</td>
                     </>
                   )}
                 </tr>
@@ -731,36 +731,36 @@ export default function ExecutiveView() {
             </h2>
             <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="text-[11px] font-medium text-slate-500 hover:text-[#00A3AD] transition-colors no-print cursor-pointer">↑ Top</button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="exec-table text-xs text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="px-4 py-2">Approval Status</th>
-                  <th className="px-4 py-2 text-right">Deals</th>
-                  <th className="px-4 py-2 text-right">ACV (USD)</th>
-                  <th className="px-4 py-2 text-right">% of Total ACV</th>
+                  <th className="px-4 py-2 text-left">Approval Status</th>
+                  <th className="px-4 py-2 text-center">Deals</th>
+                  <th className="px-4 py-2 text-center">ACV (USD)</th>
+                  <th className="px-4 py-2 text-center">% of Total ACV</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {approvalRows.map(r => (
                   <tr key={r.status} className="hover:bg-slate-50/50">
-                    <td className="px-4 py-2 font-medium text-slate-800">{r.label}</td>
-                    <td className="px-4 py-2 text-right tabular-nums text-slate-700">{formatNumber(r.count)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums font-semibold text-slate-900">{formatCurrency(r.acv)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums text-slate-600">{r.pct.toFixed(1)}%</td>
+                    <td className="px-4 py-2 text-left font-medium text-slate-800">{r.label}</td>
+                    <td className="px-4 py-2 text-center tabular-nums text-slate-700">{formatNumber(r.count)}</td>
+                    <td className="px-4 py-2 text-center tabular-nums font-semibold text-slate-900">{formatCurrency(r.acv)}</td>
+                    <td className="px-4 py-2 text-center tabular-nums text-slate-600">{r.pct.toFixed(1)}%</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="bg-slate-100/80 font-bold border-t-2 border-slate-300 text-slate-900">
-                  <td className="px-4 py-2.5">Total</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
+                  <td className="px-4 py-2.5 text-left">Total</td>
+                  <td className="px-4 py-2.5 text-center tabular-nums">
                     {formatNumber(approvalSumCount)}
                   </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums text-[#12284C]">
+                  <td className="px-4 py-2.5 text-center tabular-nums text-[#12284C]">
                     {formatCurrency(approvalSumAcv)}
                   </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">100.0%</td>
+                  <td className="px-4 py-2.5 text-center tabular-nums">100.0%</td>
                 </tr>
               </tfoot>
             </table>
@@ -777,17 +777,17 @@ export default function ExecutiveView() {
             </h2>
             <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="text-[11px] font-medium text-slate-500 hover:text-[#00A3AD] transition-colors no-print cursor-pointer">↑ Top</button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="exec-table text-xs text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="px-3 py-2">Quarter</th>
+                  <th className="px-3 py-2 text-left">Quarter</th>
                   {catRows.map(cat => (
-                    <th key={cat.key} className="px-3 py-2 text-right">
+                    <th key={cat.key} className="px-2 py-2 text-center">
                       {cat.label}
                     </th>
                   ))}
-                  <th className="px-3 py-2 text-right font-bold">Total ACV</th>
+                  <th className="px-2 py-2 text-center font-bold">Total ACV</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -797,16 +797,16 @@ export default function ExecutiveView() {
 
                   return (
                     <tr key={r.quarter} className="hover:bg-slate-50/50">
-                      <td className="px-3 py-2 font-semibold text-slate-800">{r.label || r.quarter}</td>
+                      <td className="px-3 py-2 text-left font-semibold text-slate-800">{r.label || r.quarter}</td>
                       {catRows.map(cat => {
                         const cellAcv = cells[cat.key]?.acv || 0
                         return (
-                          <td key={cat.key} className="px-3 py-2 text-right tabular-nums text-slate-700">
+                          <td key={cat.key} className="px-2 py-2 text-center tabular-nums text-slate-700">
                             {cellAcv > 0 ? formatCurrency(cellAcv) : '—'}
                           </td>
                         )
                       })}
-                      <td className="px-3 py-2 text-right tabular-nums font-bold text-slate-900">
+                      <td className="px-2 py-2 text-center tabular-nums font-bold text-slate-900">
                         {formatCurrency(rowTotalAcv)}
                       </td>
                     </tr>
@@ -827,30 +827,30 @@ export default function ExecutiveView() {
             </h2>
             <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="text-[11px] font-medium text-slate-500 hover:text-[#00A3AD] transition-colors no-print cursor-pointer">↑ Top</button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="exec-table text-xs text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="px-3 py-2">Region</th>
-                  <th className="px-3 py-2 text-right">Deals</th>
-                  <th className="px-3 py-2 text-right">ACV (USD)</th>
-                  <th className="px-3 py-2 text-right">% of Total</th>
-                  <th className="px-3 py-2 text-right">Commit %</th>
+                  <th className="px-3 py-2 text-left">Region</th>
+                  <th className="px-2 py-2 text-center">Deals</th>
+                  <th className="px-2 py-2 text-center">ACV (USD)</th>
+                  <th className="px-2 py-2 text-center">% of Total</th>
+                  <th className="px-2 py-2 text-center">Commit %</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {top10Regions.map((reg: any, i: number) => (
                   <tr key={reg.region} className="hover:bg-slate-50/50">
-                    <td className="px-3 py-2 font-medium text-slate-800">
-                      <span className="inline-flex items-center justify-center w-5 h-5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 mr-2 tabular-nums">{i + 1}</span>
+                    <td className="px-3 py-2 text-left font-medium text-slate-800">
+                      <span className="inline-flex items-center justify-center w-5 h-5 rounded text-xs font-bold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 mr-2 tabular-nums">{i + 1}</span>
                       {reg.region}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-700">{formatNumber(reg.count)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold text-slate-900">{formatCurrency(reg.acv)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                    <td className="px-2 py-2 text-center tabular-nums text-slate-700">{formatNumber(reg.count)}</td>
+                    <td className="px-2 py-2 text-center tabular-nums font-semibold text-slate-900">{formatCurrency(reg.acv)}</td>
+                    <td className="px-2 py-2 text-center tabular-nums text-slate-600">
                       {reg.pct_acv != null ? `${reg.pct_acv.toFixed(1)}%` : totalAcv > 0 ? `${((reg.acv / totalAcv) * 100).toFixed(1)}%` : '—'}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                    <td className="px-2 py-2 text-center tabular-nums text-slate-600">
                       {reg.commit_pct != null ? `${reg.commit_pct.toFixed(1)}%` : '—'}
                     </td>
                   </tr>
@@ -870,27 +870,27 @@ export default function ExecutiveView() {
             </h2>
             <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="text-[11px] font-medium text-slate-500 hover:text-[#00A3AD] transition-colors no-print cursor-pointer">↑ Top</button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="exec-table text-xs text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="px-4 py-2">Business Unit</th>
-                  <th className="px-4 py-2 text-right">Deals</th>
-                  <th className="px-4 py-2 text-right">ACV (USD)</th>
-                  <th className="px-4 py-2 text-right">% of Total ACV</th>
-                  <th className="px-4 py-2 text-right">Commit %</th>
+                  <th className="px-4 py-2 text-left">Business Unit</th>
+                  <th className="px-3 py-2 text-center">Deals</th>
+                  <th className="px-3 py-2 text-center">ACV (USD)</th>
+                  <th className="px-3 py-2 text-center">% of Total ACV</th>
+                  <th className="px-3 py-2 text-center">Commit %</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {buRows.map((b: any) => (
                   <tr key={b.bu} className="hover:bg-slate-50/50">
-                    <td className="px-4 py-2 font-medium text-slate-800">{b.bu}</td>
-                    <td className="px-4 py-2 text-right tabular-nums text-slate-700">{formatNumber(b.count)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums font-semibold text-slate-900">{formatCurrency(b.acv)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums text-slate-600">
+                    <td className="px-4 py-2 text-left font-medium text-slate-800">{b.bu}</td>
+                    <td className="px-3 py-2 text-center tabular-nums text-slate-700">{formatNumber(b.count)}</td>
+                    <td className="px-3 py-2 text-center tabular-nums font-semibold text-slate-900">{formatCurrency(b.acv)}</td>
+                    <td className="px-3 py-2 text-center tabular-nums text-slate-600">
                       {b.pct_acv != null ? `${b.pct_acv.toFixed(1)}%` : totalAcv > 0 ? `${((b.acv / totalAcv) * 100).toFixed(1)}%` : '—'}
                     </td>
-                    <td className="px-4 py-2 text-right tabular-nums text-slate-600">
+                    <td className="px-3 py-2 text-center tabular-nums text-slate-600">
                       {b.commit_pct != null ? `${b.commit_pct.toFixed(1)}%` : '—'}
                     </td>
                   </tr>
@@ -898,15 +898,15 @@ export default function ExecutiveView() {
               </tbody>
               <tfoot>
                 <tr className="bg-slate-100/80 font-bold border-t-2 border-slate-300 text-slate-900">
-                  <td className="px-4 py-2.5">Total</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
+                  <td className="px-4 py-2.5 text-left">Total</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums">
                     {formatNumber(buSumCount)}
                   </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums text-[#12284C]">
+                  <td className="px-3 py-2.5 text-center tabular-nums text-[#12284C]">
                     {formatCurrency(buSumAcv)}
                   </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">100.0%</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">—</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums">100.0%</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums">—</td>
                 </tr>
               </tfoot>
             </table>
@@ -932,36 +932,36 @@ export default function ExecutiveView() {
           <p className="px-4 py-1.5 text-[11px] text-slate-500 bg-slate-50/50 border-b border-slate-100">
             Total Delayed = Overdue + Delayed, close date ahead. Open renewals matching the delayed group setting.
           </p>
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="exec-table text-xs text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="px-4 py-2">Category</th>
-                  <th className="px-4 py-2 text-right">Deals</th>
-                  <th className="px-4 py-2 text-right">ACV (USD)</th>
-                  <th className="px-4 py-2">Risk Description</th>
+                  <th className="px-4 py-2 text-left">Category</th>
+                  <th className="px-3 py-2 text-center">Deals</th>
+                  <th className="px-3 py-2 text-center">ACV (USD)</th>
+                  <th className="px-4 py-2 text-center">Risk Description</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 <tr className="hover:bg-slate-50/50">
-                  <td className="px-4 py-2 font-medium text-rose-900">Overdue Renewals</td>
-                  <td className="px-4 py-2 text-right tabular-nums font-semibold text-rose-800">{formatNumber(overdue.count)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums font-semibold text-rose-800">{formatCurrency(overdue.acv)}</td>
-                  <td className="px-4 py-2 text-slate-500">Service expiry date has passed snapshot date and not yet closed</td>
+                  <td className="px-4 py-2 text-left font-medium text-rose-900">Overdue Renewals</td>
+                  <td className="px-3 py-2 text-center tabular-nums font-semibold text-rose-800">{formatNumber(overdue.count)}</td>
+                  <td className="px-3 py-2 text-center tabular-nums font-semibold text-rose-800">{formatCurrency(overdue.acv)}</td>
+                  <td className="px-4 py-2 text-center text-slate-500">Service expiry date has passed snapshot date and not yet closed</td>
                 </tr>
                 <tr className="hover:bg-slate-50/50">
-                  <td className="px-4 py-2 font-medium text-amber-900">Delayed, close date ahead</td>
-                  <td className="px-4 py-2 text-right tabular-nums font-semibold text-amber-800">{formatNumber(delayedAhead.count)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums font-semibold text-amber-800">{formatCurrency(delayedAhead.acv)}</td>
-                  <td className="px-4 py-2 text-slate-500">Delayed renewals whose close date is still ahead (not yet overdue)</td>
+                  <td className="px-4 py-2 text-left font-medium text-amber-900">Delayed, close date ahead</td>
+                  <td className="px-3 py-2 text-center tabular-nums font-semibold text-amber-800">{formatNumber(delayedAhead.count)}</td>
+                  <td className="px-3 py-2 text-center tabular-nums font-semibold text-amber-800">{formatCurrency(delayedAhead.acv)}</td>
+                  <td className="px-4 py-2 text-center text-slate-500">Delayed renewals whose close date is still ahead (not yet overdue)</td>
                 </tr>
               </tbody>
               <tfoot>
                 <tr className="bg-slate-100/80 font-bold border-t-2 border-slate-300 text-slate-900">
-                  <td className="px-4 py-2.5">Total Delayed Renewals</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{formatNumber(delayedRenewalsTotal.count)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums text-rose-900">{formatCurrency(delayedRenewalsTotal.acv)}</td>
-                  <td className="px-4 py-2.5 text-slate-500">Deals staying in quarter but delayed</td>
+                  <td className="px-4 py-2.5 text-left">Total Delayed Renewals</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums">{formatNumber(delayedRenewalsTotal.count)}</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums text-rose-900">{formatCurrency(delayedRenewalsTotal.acv)}</td>
+                  <td className="px-4 py-2.5 text-center text-slate-500">Deals staying in quarter but delayed</td>
                 </tr>
               </tfoot>
             </table>
@@ -1007,32 +1007,32 @@ export default function ExecutiveView() {
           )}
 
           {/* Slipped from table */}
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="exec-table text-xs text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="px-4 py-2">Service start year</th>
-                  <th className="px-4 py-2 text-right">Deals</th>
-                  <th className="px-4 py-2 text-right">ACV (USD)</th>
-                  <th className="px-4 py-2">Expected Close Year</th>
+                  <th className="px-4 py-2 text-left">Service start year</th>
+                  <th className="px-3 py-2 text-center">Deals</th>
+                  <th className="px-3 py-2 text-center">ACV (USD)</th>
+                  <th className="px-4 py-2 text-center">Expected Close Year</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {slippedFromList.map((sf: any) => (
                   <tr key={sf.expiry_year} className="hover:bg-slate-50/50">
-                    <td className="px-4 py-2 font-medium text-amber-900">From {sf.expiry_year}</td>
-                    <td className="px-4 py-2 text-right tabular-nums font-semibold text-amber-800">{formatNumber(sf.count)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums font-semibold text-amber-800">{formatCurrency(sf.acv)}</td>
-                    <td className="px-4 py-2 text-slate-500">Closing in {slippage.next_year || '2027'}</td>
+                    <td className="px-4 py-2 text-left font-medium text-amber-900">From {sf.expiry_year}</td>
+                    <td className="px-3 py-2 text-center tabular-nums font-semibold text-amber-800">{formatNumber(sf.count)}</td>
+                    <td className="px-3 py-2 text-center tabular-nums font-semibold text-amber-800">{formatCurrency(sf.acv)}</td>
+                    <td className="px-4 py-2 text-center text-slate-500">Closing in {slippage.next_year || '2027'}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="bg-slate-100/80 font-bold border-t-2 border-slate-300 text-slate-900">
-                  <td className="px-4 py-2.5">Total Slippage to 2027</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{formatNumber(slippageTotal.count)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums text-amber-900">{formatCurrency(slippageTotal.acv)}</td>
-                  <td className="px-4 py-2.5 text-slate-500">Expected to close in {slippage.next_year || '2027'}</td>
+                  <td className="px-4 py-2.5 text-left">Total Slippage to 2027</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums">{formatNumber(slippageTotal.count)}</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums text-amber-900">{formatCurrency(slippageTotal.acv)}</td>
+                  <td className="px-4 py-2.5 text-center text-slate-500">Expected to close in {slippage.next_year || '2027'}</td>
                 </tr>
               </tfoot>
             </table>
@@ -1049,25 +1049,25 @@ export default function ExecutiveView() {
           <p className="px-4 py-1.5 text-[11px] text-slate-500 bg-slate-50/50 border-b border-slate-100">
             Deals deleted or lost since the start of quarter baseline (excluded from delayed totals).
           </p>
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="exec-table text-xs text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="px-4 py-2">Category</th>
-                  <th className="px-4 py-2 text-right">Deals</th>
-                  <th className="px-4 py-2 text-right">ACV (USD)</th>
-                  <th className="px-4 py-2">Description</th>
+                  <th className="px-4 py-2 text-left">Category</th>
+                  <th className="px-3 py-2 text-center">Deals</th>
+                  <th className="px-3 py-2 text-center">ACV (USD)</th>
+                  <th className="px-4 py-2 text-center">Description</th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="hover:bg-slate-50/50">
-                  <td className="px-4 py-2 font-medium text-slate-800">
+                  <td className="px-4 py-2 text-left font-medium text-slate-800">
                     <div>Lost since start of quarter</div>
-                    <div className="text-[10px] text-slate-500 font-normal mt-0.5">Deals deleted or lost since the start of quarter baseline (excluded from delayed totals).</div>
+                    <div className="text-xs text-slate-500 font-normal mt-0.5">Deals deleted or lost since the start of quarter baseline (excluded from delayed totals).</div>
                   </td>
-                  <td className="px-4 py-2 text-right tabular-nums font-semibold text-slate-800">{formatNumber(lost.count)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums font-semibold text-slate-800">{formatCurrency(lost.acv)}</td>
-                  <td className="px-4 py-2 text-slate-500">Deals deleted or lost since the start of quarter baseline (excluded from delayed totals).</td>
+                  <td className="px-3 py-2 text-center tabular-nums font-semibold text-slate-800">{formatNumber(lost.count)}</td>
+                  <td className="px-3 py-2 text-center tabular-nums font-semibold text-slate-800">{formatCurrency(lost.acv)}</td>
+                  <td className="px-4 py-2 text-center text-slate-500">Deals deleted or lost since the start of quarter baseline (excluded from delayed totals).</td>
                 </tr>
               </tbody>
             </table>

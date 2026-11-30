@@ -16,7 +16,8 @@ import {
   Search,
   CheckCircle2,
   X,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Unlink
 } from 'lucide-react'
 import { 
   getAdminUsers, 
@@ -24,6 +25,7 @@ import {
   updateAdminUser, 
   toggleAdminUserStatus, 
   deleteAdminUser, 
+  resetUserSSOLink,
   getUserInviteLink, 
   getUserResetLink, 
   addUserAlias, 
@@ -568,9 +570,18 @@ export default function UserManagement() {
                         }`}>
                           {u.status}
                         </span>
-                        {((u as any).sso_provider === 'microsoft' || (u as any).last_sso_login) && (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#00A4EF]/10 text-[#00A4EF] border border-[#00A4EF]/25" title="Authenticated via Microsoft Entra ID">
-                            SSO
+                        {(u.sso_linked || u.sso_provider === 'entra_id' || u.sso_provider === 'microsoft') && (
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#00A4EF]/10 text-[#00A4EF] border border-[#00A4EF]/25"
+                            title={[
+                              'Linked to Microsoft',
+                              u.sso_subject_masked ? `OID: ${u.sso_subject_masked}` : null,
+                              u.sso_tenant_masked ? `Tenant: ${u.sso_tenant_masked}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' • ')}
+                          >
+                            Linked to Microsoft
                           </span>
                         )}
                       </div>
@@ -580,6 +591,26 @@ export default function UserManagement() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        {u.sso_linked && (
+                          <button
+                            onClick={async () => {
+                              if (!window.confirm(`Reset Microsoft Entra link for ${u.name} (${u.email})? They will bind again on their next SSO login.`)) {
+                                return
+                              }
+                              try {
+                                await resetUserSSOLink(u.id)
+                                showToast.success(`Reset Microsoft link for ${u.email}`)
+                                queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+                              } catch (e: any) {
+                                showToast.error(e.response?.data?.detail || e.message || 'Failed to reset Microsoft link.')
+                              }
+                            }}
+                            className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[#00A4EF] hover:text-[#0078D4]"
+                            title="Reset Microsoft Link"
+                          >
+                            <Unlink className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           onClick={async () => {
                             try {

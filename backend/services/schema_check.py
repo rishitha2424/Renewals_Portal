@@ -21,7 +21,7 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 # Single canonical table/column schema contract shared by startup checks,
 # /api/health/db, admin diagnostics, /api/comments/log, and raise_db_endpoint_error.
 REQUIRED_TABLES: dict[str, set[str]] = {
-    "users": {"id", "email", "name", "role", "status", "last_sso_login", "sso_provider"},
+    "users": {"id", "email", "name", "role", "status", "last_sso_login", "sso_provider", "sso_subject", "sso_tenant_id"},
     "deal_comments": {
         "id",
         "opportunity_id_18",

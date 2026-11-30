@@ -22,11 +22,11 @@ export interface InsightCardProps {
   footer?: React.ReactNode
   className?: string
   emptyText?: string
+  spread?: boolean
 }
 
 /**
- * InsightCard: Renders 3-8 plain-language insight lines generated from live data,
- * filling card height evenly with space-between distribution and no decorative icons (F1, F4, F8).
+ * InsightCard: Renders 3-8 plain-language insight lines generated from live data.
  */
 export default function InsightCard({
   title,
@@ -38,6 +38,7 @@ export default function InsightCard({
   footer,
   className = '',
   emptyText = 'No specific signals detected for this view.',
+  spread = false,
 }: InsightCardProps) {
   const toneDef = CONCEPT_COLORS[tone] || CONCEPT_COLORS.total
 
@@ -46,7 +47,8 @@ export default function InsightCard({
       className={clsx(
         'rounded-xl bg-[var(--bg-card)] border border-[var(--border)] border-l-4 shadow-[var(--card-shadow)]',
         toneDef.borderClass,
-        'p-4 sm:p-5 flex flex-col justify-between h-full select-none transition-colors',
+        'p-4 sm:p-5 flex flex-col justify-between select-none transition-colors',
+        spread ? 'h-full' : '',
         className
       )}
     >
@@ -54,11 +56,11 @@ export default function InsightCard({
         {/* Header - No decorative icon (F8) */}
         <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
           <div>
-            <h3 className={clsx('text-xs font-bold uppercase tracking-wider', toneDef.titleClass)}>
+            <h3 className={clsx('text-sm font-bold uppercase tracking-wider', toneDef.titleClass)}>
               {title}
             </h3>
             {subtitle && (
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{subtitle}</p>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">{subtitle}</p>
             )}
           </div>
           <div className="flex items-center gap-2">
@@ -67,13 +69,20 @@ export default function InsightCard({
           </div>
         </div>
 
-        {/* Insight Lines - Top-aligned with fixed 10px gap, NO spreading (Phase 1 Item D) */}
-        <div className="flex-1 min-h-0 flex flex-col justify-start gap-2.5 my-1 overflow-y-auto">
+        {/* Insight Lines */}
+        <div
+          className={clsx(
+            'flex-1 min-h-0 flex flex-col',
+            spread ? 'justify-between gap-1.5 mt-0.5' : 'justify-start gap-2.5 my-1'
+          )}
+        >
           {insights.length > 0 ? (
             insights.slice(0, 8).map((item) => (
               <div
                 key={item.id}
-                className="flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--bg-secondary)]/40 border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] leading-relaxed"
+                className={clsx(
+                  'flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--bg-secondary)]/40 border border-[var(--border-subtle)] text-[var(--text-primary)] leading-snug text-xs sm:text-sm'
+                )}
               >
                 <div className="flex-1">
                   <span>{item.text}</span>

@@ -208,7 +208,7 @@ export default function Settings() {
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span
                 className={`text-[11px] font-semibold px-2 py-0.5 rounded-sm uppercase tracking-wider font-mono ${
                   ssoDiag.sso_enabled
@@ -218,6 +218,11 @@ export default function Settings() {
               >
                 {ssoDiag.sso_enabled ? 'Active / Enabled' : 'Disabled (Local Login Only)'}
               </span>
+              {ssoDiag.test_mode && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-sm uppercase tracking-wider font-mono bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
+                  Test Mode (SSO + Password)
+                </span>
+              )}
               <button
                 type="button"
                 onClick={handleTestSSO}
@@ -316,10 +321,62 @@ export default function Settings() {
                 </span>
                 <span>•</span>
                 <span>
-                  User password login: <strong className="text-[var(--text-primary)]">{ssoDiag.password_login_for_users ? 'Enabled' : 'Disabled'}</strong>
+                  User password login: <strong className="text-[var(--text-primary)]">{ssoDiag.password_login_for_users ? 'Enabled (Test Mode)' : 'Disabled (SSO Only)'}</strong>
                 </span>
               </div>
             </div>
+
+            {ssoDiag.urls && (
+              <div className="p-3.5 rounded-xl bg-[var(--bg-secondary)]/40 border border-[var(--border)] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-wider">
+                    Entra ID App Registration URLs &amp; OIDC Spec (Computed from Config)
+                  </span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-secondary)]">
+                    Redirect source: {ssoDiag.urls.redirect_uri_source}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+                  <div>
+                    <span className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block">Redirect / Callback URI</span>
+                    <span className="font-mono text-[var(--text-primary)] break-all">{ssoDiag.urls.redirect_uri}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block">SSO Login Start URL</span>
+                    <span className="font-mono text-[var(--text-primary)] break-all">{ssoDiag.urls.login_start_url}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block">App Logout Route</span>
+                    <span className="font-mono text-[var(--text-primary)] break-all">
+                      {ssoDiag.urls.app_logout_route} (redirect: {ssoDiag.urls.post_logout_redirect_uri})
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block">Microsoft Front-Channel Logout URI</span>
+                    <span className="font-mono text-[var(--text-primary)]">{ssoDiag.urls.front_channel_logout_uri}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block">Client Type &amp; Flow</span>
+                    <span className="text-[var(--text-primary)]">{ssoDiag.urls.client_type}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block">Permissions &amp; Claims Read</span>
+                    <span className="text-[var(--text-primary)]">
+                      Scopes: <span className="font-mono">{ssoDiag.urls.permissions_needed.join(', ')}</span>
+                      {!ssoDiag.urls.graph_api_calls && ' (no Graph API calls)'} • Claims:{' '}
+                      <span className="font-mono">{ssoDiag.urls.claims_read.join(', ')}</span> (fallback:{' '}
+                      <span className="font-mono">{ssoDiag.urls.oid_fallback_claim}</span>)
+                    </span>
+                  </div>
+                </div>
+                {ssoDiag.test_mode && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 pt-1 border-t border-[var(--border)]">
+                    Test mode is active (<span className="font-mono">SSO_PASSWORD_LOGIN_FOR_USERS=true</span>). After validating Microsoft SSO logins, set{' '}
+                    <span className="font-mono">SSO_PASSWORD_LOGIN_FOR_USERS=false</span> in <span className="font-mono">.env</span> and restart the backend to enforce SSO-only sign-in for standard users.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

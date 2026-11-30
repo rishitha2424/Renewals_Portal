@@ -24,7 +24,6 @@ import { PageNoSnapshotState } from '@/components/ui/PageNoSnapshotState'
 import { PageErrorState } from '@/components/ui/PageErrorState'
 import DealListModal from '@/components/common/DealListModal'
 import OpportunityDrawer from '@/components/overview/OpportunityDrawer'
-import CompactGrid from '@/components/common/CompactGrid'
 import MetricToggle from '@/components/common/MetricToggle'
 import ErrorBoundary from '@/components/common/ErrorBoundary'
 import SectionNav from '@/components/common/SectionNav'
@@ -50,7 +49,6 @@ function DelayedContent() {
   const metricMode = (useAppStore((s: any) => s.metricMode) || 'Amount') as MetricMode
 
   const [compare, setCompare] = useState<'yesterday' | 'last_week'>('yesterday')
-  const [heatMode, setHeatMode] = useState<'Value' | 'Yesterday' | 'LastWeek'>('Value')
   const { modalState, openRuleDeals, closeRuleDeals } = useRuleDeals()
   const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
 
@@ -112,23 +110,26 @@ function DelayedContent() {
 
   const delayedSections = React.useMemo(() => {
     const list: { id: string; title: string }[] = []
-    if (summary?.by_region?.length || summary?.by_bu?.length) {
-      list.push({ id: 'delayed-breakdowns', title: 'Delayed by Region & BU' })
+    if (summary?.total) {
+      list.push({ id: 'delayed-top-kpis', title: 'Delayed Overview' })
     }
-    const slipCount = summary?.slippage?.total?.count ?? summary?.slippage?.count ?? summary?.slipped?.count
-    if (slipCount != null) {
-      list.push({ id: 'delayed-slippage-group', title: 'Slippage to 2027' })
-    }
-    if (summary?.top_deals?.length) {
-      list.push({ id: 'delayed-top-deals', title: 'Top 10 Delayed Deals' })
-    }
-    const pName = summary?.period_label || summary?.data_slice || 'quarter'
-    if (summary?.lost) {
-      list.push({ id: 'delayed-lost-group', title: `Lost since start of ${pName}` })
+    if (summary?.by_region?.length) {
+      list.push({ id: 'delayed-breakdowns', title: 'Delayed by Region' })
     }
     const overdueCount = summary?.delayed_renewals?.overdue?.count ?? summary?.overdue?.count ?? 0
     if (overdueCount > 0 && summary?.ageing_breakdown?.length) {
       list.push({ id: 'delayed-ageing', title: 'Overdue Ageing' })
+    }
+    if (summary?.top_deals?.length) {
+      list.push({ id: 'delayed-top-deals', title: 'Top 10 Delayed Deals' })
+    }
+    const slipCount = summary?.slippage?.total?.count ?? summary?.slippage?.count ?? summary?.slipped?.count
+    if (slipCount != null) {
+      list.push({ id: 'delayed-slippage-group', title: `Slippage to ${summary?.slippage?.next_year || '2027'}` })
+    }
+    const pName = summary?.period_label || summary?.data_slice || 'quarter'
+    if (summary?.lost) {
+      list.push({ id: 'delayed-lost-group', title: `Lost since start of ${pName}` })
     }
     if (summary?.reconciliation?.sheets?.length) {
       list.push({ id: 'delayed-reconciliation', title: 'Reconciliation vs Manual Sheets' })
@@ -436,140 +437,18 @@ function DelayedContent() {
     )
   }
 
-  const buildGrid = (byField: 'by_region' | 'by_bu', clickKey: 'region' | 'bu') => {
-    const rawCategories: string[] = Array.from(new Set<string>((summary[byField] || []).flatMap((row: any) => Object.keys(row.categories || {}))))
-    const totals = { category: {} as any, grand: { count: 0, acv: 0 } }
-    const gridDeltas: any = {}
-
-    summary[byField]?.forEach((row: any) => {
-      totals.grand.count += row.count
-      totals.grand.acv += row.acv
-      rawCategories.forEach((cat: string) => {
-        if (!totals.category[cat]) totals.category[cat] = { count: 0, acv: 0 }
-        totals.category[cat].count += row.categories?.[cat]?.count || 0
-        totals.category[cat].acv += row.categories?.[cat]?.acv || 0
-      })
-    })
-
-    const categories: string[] = rawCategories.filter((cat: string) => (totals.category[cat]?.count || 0) > 0 || (totals.category[cat]?.acv || 0) !== 0)
-
-    const rows = (summary[byField] || []).map((row: any) => {
-      const cells: Record<string, { count: number; acv: number }> = {}
-      categories.forEach((cat) => {
-        cells[cat] = {
-          count: row.categories?.[cat]?.count || 0,
-          acv: row.categories?.[cat]?.acv || 0,
-        }
-      })
-
-      const isY = compare === 'yesterday'
-      categories.forEach((cat) => {
-        const catData = row.categories?.[cat]
-        const dCount = isY ? (catData?.delayed_vs_yesterday?.count ?? 0) : (catData?.delayed_vs_lastweek?.count ?? 0)
-        const dAcv = isY ? (catData?.delayed_vs_yesterday?.acv ?? 0) : (catData?.delayed_vs_lastweek?.acv ?? 0)
-        gridDeltas[`${row.label}-${cat}`] = { count: dCount, acv: dAcv }
-      })
-
-      const rdCount = isY ? (row.delayed_vs_yesterday?.count ?? 0) : (row.delayed_vs_lastweek?.count ?? 0)
-      const rdAcv = isY ? (row.delayed_vs_yesterday?.acv ?? 0) : (row.delayed_vs_lastweek?.acv ?? 0)
-      gridDeltas[`${row.label}-total`] = { count: rdCount, acv: rdAcv }
-
-      return {
-        id: row.label,
-        label: row.label,
-        cells,
-        total: { count: row.count, acv: row.acv },
-      }
-    })
-
-    categories.forEach((cat) => {
-      let dCount = 0
-      let dAcv = 0
-      summary[byField]?.forEach((row: any) => {
-        const catData = row.categories?.[cat]
-        dCount += compare === 'yesterday' ? (catData?.delayed_vs_yesterday?.count ?? 0) : (catData?.delayed_vs_lastweek?.count ?? 0)
-        dAcv += compare === 'yesterday' ? (catData?.delayed_vs_yesterday?.acv ?? 0) : (catData?.delayed_vs_lastweek?.acv ?? 0)
-      })
-      gridDeltas[`total-${cat}`] = { count: dCount, acv: dAcv }
-    })
-
-    const dTotalCount = compare === 'yesterday' ? (summary.total?.delayed_vs_yesterday?.count ?? 0) : (summary.total?.delayed_vs_lastweek?.count ?? 0)
-    const dTotalAcv = compare === 'yesterday' ? (summary.total?.delayed_vs_yesterday?.acv ?? 0) : (summary.total?.delayed_vs_lastweek?.acv ?? 0)
-    gridDeltas['grand-total'] = { count: dTotalCount, acv: dTotalAcv }
-
-    const handleCellClick = (rowId: string | null, colId: string | null, title: string) => {
-      const filters: any = { kind: 'delayed_total' }
-      if (rowId && rowId !== 'Total') filters[clickKey] = rowId
-      if (colId && colId !== 'Total') filters.category = colId
-      handleDrill(title || `Delayed Deals`, filters)
-    }
-
-    return { categories, rows, totals, gridDeltas, handleCellClick }
-  }
-
-  const regionGrid = buildGrid('by_region', 'region')
-  const buGrid = buildGrid('by_bu', 'bu')
-
-  const buStackedData = buGrid.rows.map((r: any) => {
-    const commitVal = r.cells?.['Commit']?.acv || 0
-    const bestCaseVal = r.cells?.['Best Case']?.acv || 0
-    const pipelineVal = r.cells?.['Pipeline']?.acv || 0
-    const otherVal = Object.entries(r.cells || {}).reduce((sum: number, [cat, cell]: [string, any]) => {
-      if (!['Commit', 'Best Case', 'Pipeline'].includes(cat)) {
-        return sum + (cell?.acv || 0)
-      }
-      return sum
-    }, 0)
-
-    const series = [
-      {
-        name: 'Commit',
-        value: commitVal,
-        color: '#10B981',
-        formattedValue: formatACV(commitVal),
-        onClick: () => handleDrill(`Delayed Deals · ${r.label || r.id} · Commit`, { kind: 'delayed_total', bu: r.id, category: 'Commit' }),
-      },
-      {
-        name: 'Best Case',
-        value: bestCaseVal,
-        color: '#F59E0B',
-        formattedValue: formatACV(bestCaseVal),
-        onClick: () => handleDrill(`Delayed Deals · ${r.label || r.id} · Best Case`, { kind: 'delayed_total', bu: r.id, category: 'Best Case' }),
-      },
-      {
-        name: 'Pipeline',
-        value: pipelineVal,
-        color: '#64748B',
-        formattedValue: formatACV(pipelineVal),
-        onClick: () => handleDrill(`Delayed Deals · ${r.label || r.id} · Pipeline`, { kind: 'delayed_total', bu: r.id, category: 'Pipeline' }),
-      },
-    ]
-    if (otherVal > 0) {
-      series.push({
-        name: 'Other',
-        value: otherVal,
-        color: '#94A3B8',
-        formattedValue: formatACV(otherVal),
-        onClick: () => handleDrill(`Delayed Deals · ${r.label || r.id} · Other`, { kind: 'delayed_total', bu: r.id, category: 'Other' }),
-      })
-    }
-
-    return {
-      label: r.label || r.id,
-      value: r.total?.acv || 0,
-      formattedValue: formatACV(r.total?.acv || 0),
-      series,
-      onClick: () => handleDrill(`Delayed Deals · ${r.label || r.id}`, { kind: 'delayed_total', bu: r.id }),
-    }
-  })
+  const delayedByPeriod: { period: string; label: string; count: number; acv: number }[] = Array.isArray(summary?.by_period)
+    ? summary.by_period
+    : []
+  const delayedByRegion: any[] = Array.isArray(summary?.by_region) ? summary.by_region : []
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <SectionNav sections={delayedSections} />
 
       {/* Aligned Section Header with integrated controls (no combined banner) */}
       <SectionHeader
-        title="Delayed Renewals & Slippage to 2027"
+        title="Delayed Renewals and Slippage"
         subtitle={`Renewals in ${summary.data_slice} tracked for timing delays, slippage to 2027, and removals.`}
         actions={
           <div className="flex flex-wrap items-center gap-3">
@@ -615,61 +494,182 @@ function DelayedContent() {
         </div>
       )}
 
-      {/* ── TOP KPI ROW (TWO TILES ONLY) ── */}
+      {/* ────────────────── 1. DELAYED BLOCK: MERGED FULL-WIDTH TILE ────────────────── */}
       {(() => {
         const overdueCount = overdue?.count ?? 0
         const aheadCount = delayedAhead?.count ?? 0
         const delayedQuietLine = `Overdue ${overdueCount} · Close date ahead ${aheadCount}`
-
-        const slipCats = summary.slippage?.categories || (Array.isArray(summary.slippage?.by_category) ? Object.fromEntries(summary.slippage.by_category.map((x: any) => [x.category, x])) : summary.slippage?.by_category) || {}
-        const slipQuietParts: string[] = []
-        ;['Commit', 'Best Case', 'Pipeline'].forEach((cat) => {
-          const c = slipCats[cat]?.count
-          if (c !== undefined) {
-            slipQuietParts.push(`${cat} ${c}`)
-          }
-        })
-        const slippageQuietLine = slipQuietParts.length > 0 ? slipQuietParts.join(' · ') : undefined
+        const totalDelayedAcv = delTot?.acv || 0
+        const totalDelayedCnt = delTot?.count || 0
+        const hasDelayedDeals = totalDelayedCnt > 0 || totalDelayedAcv > 0
+        const maxPeriodAcv = Math.max(...delayedByPeriod.map((p) => p.acv || 0), 1)
+        const largestPeriodKey = delayedByPeriod.reduce(
+          (best, p) => ((p.acv || 0) > (best?.acv ?? -1) ? p : best),
+          delayedByPeriod[0] as (typeof delayedByPeriod)[number] | undefined
+        )?.period
 
         return (
-          <div id="delayed-top-kpis" className="grid grid-cols-1 md:grid-cols-2 gap-4 scroll-mt-24 mb-6">
-            {/* 1. Delayed Tile */}
-            <Tile
-              tone="delayed"
-              title="Delayed Total"
-              amount={formatACV(delTot?.acv || 0)}
-              count={delTot?.count || 0}
-              subtitle={delayedQuietLine}
-              polarity="bad_when_higher"
-              onClick={() => handleDrill(`Delayed Renewals Total (${formatCount(delTot?.count || 0)} deals · ${formatACV(delTot?.acv || 0)})`, { kind: 'delayed_total' })}
-              deltaYesterday={delTot?.delayed_vs_yesterday}
-              deltaLastWeek={delTot?.delayed_vs_lastweek}
-            />
+          <div
+            id="delayed-top-kpis"
+            className="rounded-xl bg-[var(--bg-card)] border border-[var(--border)] border-l-4 border-l-[#F43F5E] shadow-[var(--card-shadow)] p-5 scroll-mt-24"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              {/* Left: Tight evenly-spaced flow (total, one-line split, delta cards, region chips) */}
+              <div className="lg:col-span-5 flex flex-col justify-between gap-4 h-full">
+                <div
+                  onClick={() => hasDelayedDeals && handleDrill(`Delayed Renewals Total (${formatCount(totalDelayedCnt)} deals · ${formatACV(totalDelayedAcv)})`, { kind: 'delayed_total' })}
+                  className={cn(hasDelayedDeals ? 'cursor-pointer group' : 'cursor-default opacity-80')}
+                  title={hasDelayedDeals ? 'Click to view all delayed deals' : '0 deals'}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="text-sm font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                      Delayed Total
+                    </span>
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 tabular-nums">
+                      {formatCount(totalDelayedCnt)} {totalDelayedCnt === 1 ? 'deal' : 'deals'}
+                    </span>
+                  </div>
+                  <div className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--text-primary)] tabular-nums group-hover:underline">
+                    {formatACV(totalDelayedAcv)}
+                  </div>
+                  <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1 font-medium">
+                    {delayedQuietLine}
+                  </p>
+                </div>
 
-            {/* 2. Slippage Tile */}
-            <Tile
-              tone="slippage"
-              title="Slippage to 2027 Total"
-              amount={formatACV(slipTot?.acv || 0)}
-              count={slipTot?.count || 0}
-              subtitle={slippageQuietLine || 'Slipped to 2027'}
-              polarity="bad_when_higher"
-              onClick={() => handleDrill(`Slippage to 2027 Total · ${formatCount(slipTot?.count || 0)} deals · ${formatACV(slipTot?.acv || 0)}`, { kind: 'slippage' })}
-              deltaYesterday={slipTot?.delta_yesterday || slipTot?.delayed_vs_yesterday}
-              deltaLastWeek={slipTot?.delta_lastweek || slipTot?.delayed_vs_lastweek}
-            />
+                {/* Deltas: vs yesterday / vs last week */}
+                <DualBoxDisplay
+                  data={delTot}
+                  isOverdue={true}
+                  catTitle="Delayed Total"
+                  catKind="delayed_total"
+                />
+
+                {/* Region chips */}
+                {delayedByRegion.length > 0 && (
+                  <div className="pt-3 border-t border-[var(--border-subtle)]">
+                    <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                      By region
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {delayedByRegion.map((reg: any) => (
+                        <button
+                          key={reg.label}
+                          type="button"
+                          onClick={() => handleDrill(`Delayed Deals · ${reg.label} (${reg.count} deals · ${formatACV(reg.acv)})`, { kind: 'delayed_total', region: reg.label })}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)]/60 hover:border-rose-500/40 text-xs transition-colors cursor-pointer"
+                        >
+                          <span className="font-semibold text-[var(--text-secondary)] truncate" title={reg.label}>{reg.label}</span>
+                          <span className="tabular-nums shrink-0">
+                            <span className="font-bold text-[var(--text-primary)]">{formatACV(reg.acv)}</span>{' '}
+                            <span className="text-[var(--text-muted)]">({reg.count})</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Finished Horizontal Bar Chart of Delayed Renewals by Period (no track, gradient bars, vertical gridlines) */}
+              <div className="lg:col-span-7 flex flex-col justify-between lg:pl-6 lg:border-l lg:border-[var(--border-subtle)] h-full">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 mb-2 border-b border-[var(--border-subtle)] shrink-0">
+                  <div>
+                    <h3 className="text-sm font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                      Delayed renewals by period
+                    </h3>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                      Volume by service start period that caused the delay
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--text-muted)] tabular-nums">
+                    {delayedByPeriod.length} {delayedByPeriod.length === 1 ? 'period' : 'periods'}
+                  </span>
+                </div>
+
+                {delayedByPeriod.length === 0 ? (
+                  <p className="text-sm text-[var(--text-muted)] py-6 text-center my-auto">
+                    No delayed renewals by period for this selection.
+                  </p>
+                ) : (
+                  <div className="relative flex-1 flex flex-col justify-evenly gap-2 py-1">
+                    {/* Subtle vertical gridlines across the bar zone */}
+                    <div className="grid grid-cols-[108px_1fr_76px_64px_52px] sm:grid-cols-[124px_1fr_84px_70px_54px] items-stretch gap-3 pointer-events-none absolute inset-0 py-1 px-2">
+                      <div />
+                      <div className="relative h-full">
+                        <div className="absolute inset-y-0 left-1/4 border-l border-dashed border-slate-200/80 dark:border-slate-700/50" />
+                        <div className="absolute inset-y-0 left-1/2 border-l border-dashed border-slate-200/80 dark:border-slate-700/50" />
+                        <div className="absolute inset-y-0 left-3/4 border-l border-dashed border-slate-200/80 dark:border-slate-700/50" />
+                        <div className="absolute inset-y-0 right-0 border-l border-dashed border-slate-200/80 dark:border-slate-700/50" />
+                      </div>
+                      <div />
+                      <div />
+                      <div />
+                    </div>
+
+                    {delayedByPeriod.map((p) => {
+                      const pct = totalDelayedAcv > 0 ? ((p.acv || 0) / totalDelayedAcv) * 100 : 0
+                      const barWidthPct = Math.max(3, Math.min(100, ((p.acv || 0) / maxPeriodAcv) * 100))
+                      const isLargest = p.period === largestPeriodKey
+                      return (
+                        <button
+                          key={p.period}
+                          type="button"
+                          onClick={() => handleDrill(`Delayed Renewals · ${p.label} (${p.count} deals · ${formatACV(p.acv)})`, { kind: 'delayed_total', start_period: p.period })}
+                          data-largest={isLargest ? 'true' : 'false'}
+                          className={cn(
+                            'relative z-10 w-full grid grid-cols-[108px_1fr_76px_64px_52px] sm:grid-cols-[124px_1fr_84px_70px_54px] items-center gap-3 px-2 py-1.5 rounded-lg transition-colors cursor-pointer text-left',
+                            isLargest
+                              ? 'bg-rose-500/8 dark:bg-rose-500/12 ring-1 ring-rose-500/25 hover:bg-rose-500/12'
+                              : 'hover:bg-[var(--bg-secondary)]/70'
+                          )}
+                          title={`${p.label}: ${formatACV(p.acv)} · ${p.count} deals (${pct.toFixed(1)}%)`}
+                        >
+                          <span className={cn(
+                            'text-xs sm:text-sm whitespace-nowrap truncate text-left',
+                            isLargest ? 'font-extrabold text-rose-700 dark:text-rose-300' : 'font-bold text-[var(--text-primary)]'
+                          )}>
+                            {p.label}
+                          </span>
+                          <div className="flex items-center min-w-0">
+                            <div
+                              className="h-6 sm:h-7 rounded-md shadow-xs transition-all duration-300"
+                              style={{
+                                width: `${barWidthPct}%`,
+                                background: isLargest
+                                  ? 'linear-gradient(90deg, #be123c 0%, #f43f5e 100%)'
+                                  : 'linear-gradient(90deg, #e11d48 0%, #fb7185 100%)',
+                              }}
+                            />
+                          </div>
+                          <span className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums text-right whitespace-nowrap">
+                            {formatACV(p.acv)}
+                          </span>
+                          <span className="text-xs font-semibold text-rose-700 dark:text-rose-300 tabular-nums text-right whitespace-nowrap">
+                            {p.count} {p.count === 1 ? 'deal' : 'deals'}
+                          </span>
+                          <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums text-right whitespace-nowrap">
+                            {pct.toFixed(1)}%
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )
       })()}
 
-      {/* ────────────────── SECTION 1: DELAYED RENEWALS BY REGION & BU ────────────────── */}
+      {/* ────────────────── SECTION 1: DELAYED RENEWALS BY REGION ────────────────── */}
       <div id="delayed-breakdowns" className="space-y-4 scroll-mt-24">
         <SectionHeading
-          title="Delayed renewals by region and by business unit"
+          title="Delayed renewals by region"
           subtitle="Service has ended, renewal not closed yet (depends on snapshot as-of date, not selected period)."
           badge={
             delTot?.count != null ? (
-              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20">
+              <span className="px-2 py-0.5 rounded text-xs font-semibold bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20">
                 {delTot.count} deals · {formatACV(delTot.acv)}
               </span>
             ) : undefined
@@ -713,45 +713,104 @@ function DelayedContent() {
           )
         })()}
 
-        {/* Grid Breakdowns & Insights (no outer wrapper cards) */}
-        <CardRow template="max-content minmax(0, 1fr) minmax(0, 1fr)">
-          <Card className="p-4 flex flex-col justify-between h-full border border-[var(--border)] shadow-xs">
+        {/* Delayed ACV by Region (no forecast category split) + Delay Summary */}
+        <CardRow cols="minmax(0, 1.35fr) minmax(0, 1fr)" gap="gap-5">
+          <Card className="p-5 flex flex-col justify-between h-full border border-[var(--border)] shadow-xs">
             <div className="flex-1 flex flex-col min-h-0">
-              <div className="flex items-center justify-between pb-2 mb-2 border-b border-[var(--border-subtle)] shrink-0">
-                <h3 className="font-semibold text-sm text-[var(--text-primary)]">Delayed ACV by region</h3>
+              <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--border-subtle)] shrink-0">
+                <h3 className="font-bold text-sm text-[var(--text-primary)] uppercase tracking-wider">Delayed ACV by region</h3>
                 <span className="text-xs text-[var(--text-muted)] font-mono">
-                  {metricMode === 'Amount' ? 'ACV' : metricMode === 'Count' ? 'Deals' : 'ACV & Deals'}
+                  {metricMode === 'Count' ? 'Deals' : 'ACV & Deals'}
                 </span>
               </div>
-              <div className="overflow-x-auto">
-                <CompactGrid
-                  title=""
-                  hideCardWrapper={true}
-                  rowLabelName="Region"
-                  columns={regionGrid.categories}
-                  columnLabels={{ 'Blank': 'Deleted / lost in snapshot' }}
-                  rows={regionGrid.rows}
-                  totals={regionGrid.totals}
-                  deltas={regionGrid.gridDeltas}
-                  metricMode={metricMode}
-                  onCellClick={regionGrid.handleCellClick}
-                  compareDate={compare === 'yesterday' ? summary.yesterday_date : summary.lastweek_date}
-                  yesterdayDate={summary.yesterday_date}
-                  lastweekDate={summary.lastweek_date}
-                  heatMode={heatMode}
-                />
+              <div className="rounded-lg border border-[var(--border-subtle)] overflow-hidden flex-1 flex flex-col my-1">
+                <table id="delayed-by-region-table" className="data-table w-full table-fixed text-sm text-left h-full" style={{ width: '100%', height: '100%' }}>
+                  <colgroup>
+                    <col style={{ width: '26%' }} />
+                    <col style={{ width: '20%' }} />
+                    <col style={{ width: '14%' }} />
+                    <col style={{ width: '14%' }} />
+                    <col style={{ width: '26%' }} />
+                  </colgroup>
+                  <thead className="bg-[var(--bg-secondary)]">
+                    <tr className="h-10">
+                      <th className="px-3.5 py-2.5 text-left font-bold text-[var(--text-muted)]">Region</th>
+                      <th className="px-2.5 py-2.5 text-center font-bold text-rose-700 dark:text-rose-300">Delayed ACV</th>
+                      <th className="px-2.5 py-2.5 text-center font-bold text-[var(--text-muted)]">Share</th>
+                      <th className="px-2.5 py-2.5 text-center font-bold text-[var(--text-muted)]">Deals</th>
+                      <th className="px-3 py-2.5 text-center font-bold text-[var(--text-muted)]">
+                        {compare === 'yesterday' ? `vs ${yDateStr}` : `vs ${wDateStr}`}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {delayedByRegion.map((r: any) => {
+                      const share = delTot?.acv > 0 ? ((r.acv || 0) / delTot.acv) * 100 : 0
+                      const dObj = compare === 'yesterday' ? r.delayed_vs_yesterday : r.delayed_vs_lastweek
+                      const dAcv = dObj?.acv ?? 0
+                      const dCnt = dObj?.count ?? 0
+                      return (
+                        <tr
+                          key={r.label}
+                          onClick={() => handleDrill(`Delayed Deals · ${r.label} (${r.count} deals · ${formatACV(r.acv)})`, { kind: 'delayed_total', region: r.label })}
+                          className="hover:bg-[var(--bg-secondary)]/70 cursor-pointer transition-colors"
+                        >
+                          <td className="px-3.5 py-3.5 text-left font-semibold text-[var(--text-primary)] truncate" title={r.label}>{r.label}</td>
+                          <td className="px-2.5 py-3.5 text-center font-bold tabular-nums text-rose-700 dark:text-rose-300">{formatACV(r.acv)}</td>
+                          <td className="px-2.5 py-3.5 text-center tabular-nums text-[var(--text-muted)] font-medium">
+                            {share.toFixed(1)}%
+                          </td>
+                          <td className="px-2.5 py-3.5 text-center font-semibold tabular-nums text-[var(--text-primary)]">{formatCount(r.count)}</td>
+                          <td className="px-3 py-3.5 text-center tabular-nums text-xs">
+                            {dObj == null ? (
+                              <span className="text-[var(--text-muted)]">n/a</span>
+                            ) : dAcv === 0 && dCnt === 0 ? (
+                              <span className="text-[var(--text-muted)]">—</span>
+                            ) : (
+                              <span className={getDeltaTextColor(dAcv, 'bad_when_higher')}>
+                                {dAcv > 0 ? '+' : ''}{formatACV(dAcv)} ({dCnt > 0 ? '+' : ''}{dCnt})
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr
+                      onClick={() => handleDrill(`Delayed Renewals Total (${formatCount(delTot?.count || 0)} deals · ${formatACV(delTot?.acv || 0)})`, { kind: 'delayed_total' })}
+                      className="bg-[var(--bg-secondary)] font-bold border-t-2 border-[var(--border)] cursor-pointer hover:bg-[var(--bg-secondary)]/80 h-12"
+                    >
+                      <td className="px-3.5 py-3 text-left text-[var(--text-primary)]">Total</td>
+                      <td className="px-2.5 py-3 text-center tabular-nums text-rose-700 dark:text-rose-300">{formatACV(delTot?.acv || 0)}</td>
+                      <td className="px-2.5 py-3 text-center tabular-nums text-[var(--text-muted)]">100.0%</td>
+                      <td className="px-2.5 py-3 text-center tabular-nums text-[var(--text-primary)]">{formatCount(delTot?.count || 0)}</td>
+                      <td className="px-3 py-3 text-center tabular-nums text-xs">
+                        {(() => {
+                          const totD = compare === 'yesterday' ? delTot?.delayed_vs_yesterday : delTot?.delayed_vs_lastweek
+                          if (!totD) return <span className="text-[var(--text-muted)]">n/a</span>
+                          return (
+                            <span className={getDeltaTextColor(totD.acv, 'bad_when_higher')}>
+                              {totD.acv > 0 ? '+' : ''}{formatACV(totD.acv)} ({totD.count > 0 ? '+' : ''}{totD.count})
+                            </span>
+                          )
+                        })()}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
               </div>
 
-              {/* StatStrip pinned to bottom to match middle chart and right insights */}
+              {/* StatStrip pinned to bottom */}
               <div className="grid grid-cols-2 gap-2 mt-auto pt-3 border-t border-[var(--border-subtle)] text-xs shrink-0">
                 <div className="p-2 rounded bg-[var(--bg-secondary)]/50">
-                  <span className="text-[10px] text-[var(--text-muted)] block uppercase font-medium">Top Delayed Region</span>
-                  <span className="font-bold text-[var(--text-primary)] truncate block" title={regionGrid.rows[0]?.label}>
-                    {regionGrid.rows[0]?.label || '—'} ({formatACV(regionGrid.rows[0]?.total?.acv || 0)})
+                  <span className="text-xs text-[var(--text-muted)] block uppercase font-medium">Top Delayed Region</span>
+                  <span className="font-bold text-[var(--text-primary)] truncate block" title={delayedByRegion[0]?.label}>
+                    {delayedByRegion[0]?.label || '—'} ({formatACV(delayedByRegion[0]?.acv || 0)})
                   </span>
                 </div>
                 <div className="p-2 rounded bg-[var(--bg-secondary)]/50 text-right">
-                  <span className="text-[10px] text-[var(--text-muted)] block uppercase font-medium">Overdue Volume</span>
+                  <span className="text-xs text-[var(--text-muted)] block uppercase font-medium">Overdue Volume</span>
                   <span className="font-bold text-rose-600 dark:text-rose-400 font-mono">
                     {summary.overdue?.count ?? 0} ({formatACV(summary.overdue?.acv ?? 0)})
                   </span>
@@ -760,46 +819,13 @@ function DelayedContent() {
             </div>
           </Card>
 
-          <div className="h-full flex flex-col min-w-0">
-            <ChartCard
-              title="Delayed ACV by business unit"
-              subtitle="Commit, Best Case, and Pipeline delayed volume"
-              tone="delayed"
-              type="stacked-columns"
-              data={buStackedData}
-              footer={
-                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs pt-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#10B981] shrink-0" />
-                    <span className="text-[var(--text-secondary)] font-medium">Commit</span>
-                    <span className="text-[11px] font-semibold text-[var(--text-primary)] tabular-nums">
-                      ({formatACV(buGrid.totals?.category?.['Commit']?.acv || 0)})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0" />
-                    <span className="text-[var(--text-secondary)] font-medium">Best Case</span>
-                    <span className="text-[11px] font-semibold text-[var(--text-primary)] tabular-nums">
-                      ({formatACV(buGrid.totals?.category?.['Best Case']?.acv || 0)})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#64748B] shrink-0" />
-                    <span className="text-[var(--text-secondary)] font-medium">Pipeline</span>
-                    <span className="text-[11px] font-semibold text-[var(--text-primary)] tabular-nums">
-                      ({formatACV(buGrid.totals?.category?.['Pipeline']?.acv || 0)})
-                    </span>
-                  </div>
-                </div>
-              }
-            />
-          </div>
-
-          <div className="h-full min-w-0">
+          <div className="h-full min-w-0 flex flex-col">
             <InsightCard
               title="Delay summary"
               subtitle="Portfolio delay observations"
               insights={getDelayedInsights(summary, (title, p) => handleDrill(title, p), setSelectedOppId)}
+              spread={true}
+              className="h-full"
             />
           </div>
         </CardRow>
@@ -857,36 +883,7 @@ function DelayedContent() {
         </Card>
       )}
 
-      {/* ────────────────── SECTION 2: SLIPPAGE TO 2027 ────────────────── */}
-      <div id="delayed-slippage-group" className="space-y-4 scroll-mt-24">
-        <SectionHeading
-          title="Slippage to 2027"
-          subtitle={summary.slippage?.rule_caption || 'Renewals whose service started in past or current year, but close date slipped to 2027.'}
-          badge={
-            summary.slippage?.total?.count != null ? (
-              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
-                {summary.slippage.total.count} deals · {formatACV(summary.slippage.total.acv)}
-              </span>
-            ) : undefined
-          }
-          action={
-            summary.slippage_pct_of_quarter != null ? (
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 whitespace-nowrap">
-                {summary.slippage_pct_of_quarter}% of Quarter Total ({formatACV(summary.slippage?.total?.acv || 0)} of {formatACV(summary.quarter_total_acv || 0)})
-              </span>
-            ) : undefined
-          }
-        />
-
-        {/* Forecast Category Split & Slipped From Table */}
-        <SlippageBreakdown
-          slippageSec={summary.slippage}
-          slipTot={summary.slippage_total || summary.slippage?.total}
-          onDealsClick={handleDrill}
-        />
-      </div>
-
-      {/* ────────────────── SECTION 3: TOP 10 DELAYED DEALS & HIGHLIGHTS ────────────────── */}
+      {/* ────────────────── 2. TOP 10 DELAYED DEALS + SIGNALS + OWNER (ABOVE SLIPPAGE) ────────────────── */}
       {(() => {
         const topDeals = summary.top_deals || []
 
@@ -897,68 +894,78 @@ function DelayedContent() {
           ownerMap[o].count += 1
           ownerMap[o].acv += d.forecast_acv_amount || 0
         })
-        const topOwnersChartData = Object.entries(ownerMap)
+        const topOwnersList = Object.entries(ownerMap)
           .sort((a, b) => b[1].acv - a[1].acv)
           .slice(0, 4)
-          .map(([owner, val]) => {
-            return {
-              label: owner,
-              value: val.acv,
-              formattedValue: `${formatACV(val.acv)} (${val.count})`,
-              color: '#00A3AD',
-              onClick: () => handleDrill(`Delayed Deals · ${owner} (${val.count} deals · ${formatACV(val.acv)})`, {
-                kind: 'delayed_total',
-                owner,
-                expectedCount: val.count,
-              }),
-            }
-          })
+          .map(([owner, val]) => ({
+            owner,
+            count: val.count,
+            acv: val.acv,
+          }))
+        const ownersTotalAcv = topOwnersList.reduce((acc, o) => acc + (o.acv || 0), 0)
+        const maxOwnerAcv = Math.max(...topOwnersList.map((o) => o.acv || 0), 1)
 
         return (
-          <CardRow template="max-content minmax(0, 1fr)" id="delayed-top-deals">
-            <Card padding="none" className="h-full flex flex-col justify-between">
-              <div>
-                <div className="p-3.5 border-b border-[var(--border)] flex items-center justify-between">
+          <div id="delayed-top-deals" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch scroll-mt-24">
+            <Card padding="none" className="lg:col-span-8 h-full flex flex-col justify-between border border-[var(--border)] shadow-xs overflow-hidden">
+              <div className="flex-1 flex flex-col">
+                <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between shrink-0">
                   <div>
-                    <h2 className="text-sm font-semibold text-[var(--text-primary)]">Top 10 Delayed Deals by ACV</h2>
-                    <p className="text-xs text-[var(--text-muted)]">Highest-value renewals requiring immediate attention</p>
+                    <h2 className="text-base font-bold text-[var(--text-primary)]">Top 10 Delayed Deals by ACV</h2>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">Highest-value renewals requiring immediate attention</p>
                   </div>
                   <button
                     onClick={() => handleDrill('All Delayed Deals', { kind: 'delayed_total' })}
-                    className="text-xs text-[var(--brand-teal)] hover:underline font-medium"
+                    className="text-xs font-bold text-[var(--brand-teal)] hover:underline whitespace-nowrap"
                   >
-                    View All ({formatCount(summary.total?.count || 0)})
+                    View All ({formatCount(summary.total?.count || 0)}) →
                   </button>
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="data-table text-xs text-left" style={{ width: 'max-content', minWidth: '100%' }}>
+                <div className="px-2 pb-2 flex-1 flex flex-col">
+                  <table className="data-table w-full table-fixed text-sm text-left flex-1" style={{ width: '100%' }}>
+                    <colgroup>
+                      <col style={{ width: '33%' }} />
+                      <col style={{ width: '14%' }} />
+                      <col style={{ width: '15%' }} />
+                      <col style={{ width: '14%' }} />
+                      <col style={{ width: '11%' }} />
+                      <col style={{ width: '13%' }} />
+                    </colgroup>
                     <thead>
                       <tr>
-                        <th className="text-left col-label">Opportunity & Account</th>
-                        <th className="text-left col-label">Region</th>
-                        <th className="text-left col-label">Owner</th>
-                        <th className="text-left col-label">Status</th>
-                        <th className="text-right col-num">Timing</th>
-                        <th className="text-right col-num">ACV</th>
+                        <th className="text-left px-3 py-3">Opportunity & Account</th>
+                        <th className="text-center px-2 py-3">Region</th>
+                        <th className="text-center px-2 py-3">Owner</th>
+                        <th className="text-center px-2 py-3">Status</th>
+                        <th className="text-center px-2 py-3">Timing</th>
+                        <th className="text-center px-3 pr-4 py-3">ACV</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {summary.top_deals?.map((deal: any) => (
+                      {topDeals.map((deal: any) => (
                         <tr
                           key={deal.opportunity_id_18}
                           className="hover:bg-[var(--bg-secondary)]/60 cursor-pointer transition-colors"
                           onClick={() => setSelectedOppId(deal.opportunity_id_18)}
                         >
-                          <td className="col-label font-medium text-[var(--brand-teal)] truncate" title={deal.opportunity_name}>
-                            <div className="truncate max-w-[200px]">{deal.opportunity_name}</div>
-                            <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[180px]">{deal.account_name}</div>
+                          <td className="px-3 py-4 text-left font-semibold text-[var(--brand-teal)]" title={`${deal.opportunity_name} — ${deal.account_name}`}>
+                            <div className="truncate text-sm sm:text-[15px] font-bold" title={deal.opportunity_name}>
+                              {deal.opportunity_name}
+                            </div>
+                            <div className="text-xs text-[var(--text-muted)] truncate" title={deal.account_name}>
+                              {deal.account_name}
+                            </div>
                           </td>
-                          <td className="text-[var(--text-secondary)] col-label truncate max-w-[90px]">{deal.region}</td>
-                          <td className="text-[var(--text-secondary)] col-label truncate max-w-[90px]">{deal.owner || deal.opportunity_owner || '—'}</td>
-                          <td className="col-label">
+                          <td className="px-2 py-4 text-center text-[var(--text-secondary)] truncate" title={deal.region}>
+                            {deal.region}
+                          </td>
+                          <td className="px-2 py-4 text-center text-[var(--text-secondary)] truncate" title={deal.owner || deal.opportunity_owner || ''}>
+                            {deal.owner || deal.opportunity_owner || '—'}
+                          </td>
+                          <td className="px-2 py-4 text-center whitespace-nowrap">
                             <span
                               className={cn(
-                                'px-2 py-0.5 rounded-sm text-[10px] font-medium border',
+                                'px-2 py-0.5 rounded-sm text-xs font-semibold border',
                                 deal.reason === 'Overdue'
                                   ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border-rose-200 dark:border-rose-900/30'
                                   : 'bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-400 border-teal-200 dark:border-teal-900/30'
@@ -967,7 +974,7 @@ function DelayedContent() {
                               {deal.reason || (deal.days_overdue > 0 ? 'Overdue' : 'Close date ahead')}
                             </span>
                           </td>
-                          <td className="text-right tabular-nums col-num">
+                          <td className="px-2 py-4 text-center tabular-nums whitespace-nowrap">
                             {deal.days_overdue > 0 ? (
                               <span className="font-semibold text-rose-600 dark:text-rose-400">
                                 {deal.days_overdue}d overdue
@@ -980,12 +987,12 @@ function DelayedContent() {
                               <span className="text-[var(--text-muted)]">—</span>
                             )}
                           </td>
-                          <td className="text-right font-medium text-[var(--text-primary)] tabular-nums col-num">
+                          <td className="px-3 pr-4 py-4 text-center font-bold text-sm sm:text-[15px] text-[var(--text-primary)] tabular-nums whitespace-nowrap">
                             {formatACV(deal.forecast_acv_amount)}
                           </td>
                         </tr>
                       ))}
-                      {(!summary.top_deals || summary.top_deals.length === 0) && (
+                      {topDeals.length === 0 && (
                         <tr>
                           <td colSpan={6} className="py-8 text-center text-[var(--text-muted)]">
                             No delayed deals found.
@@ -998,23 +1005,273 @@ function DelayedContent() {
               </div>
             </Card>
 
-            <div className="h-full flex flex-col gap-3 min-w-0">
+            <div className="lg:col-span-4 h-full flex flex-col gap-5 min-w-0">
               <InsightCard
                 title="Top delayed deals: signals"
                 subtitle="Exposure concentration & critical dates"
                 insights={getTopDelayedDealsSignals(summary, setSelectedOppId)}
+                className="shrink-0"
               />
-              {topOwnersChartData.length > 0 && (
-                <ChartCard
-                  title="Delayed ACV by owner (top 4)"
-                  subtitle="Owner concentration among top delayed contracts"
-                  type="horizontal-bars"
-                  data={topOwnersChartData}
-                  className="min-h-[140px]"
-                />
+              {topOwnersList.length > 0 && (
+                <Card
+                  id="delayed-owner-concentration"
+                  className="flex-1 flex flex-col justify-between p-5 border border-[var(--border)] border-l-4 border-l-[#00A3AD] shadow-[var(--card-shadow)]"
+                >
+                  <div className="pb-2.5 border-b border-[var(--border-subtle)] shrink-0">
+                    <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                      Delayed ACV by owner (top 4)
+                    </h3>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                      Owner concentration among top delayed contracts
+                    </p>
+                  </div>
+                  <div className="flex-1 flex flex-col justify-evenly gap-2.5 pt-3">
+                    {topOwnersList.map((item) => {
+                      const sharePct = ownersTotalAcv > 0 ? (item.acv / ownersTotalAcv) * 100 : 0
+                      const barPct = Math.max(4, Math.min(100, (item.acv / maxOwnerAcv) * 100))
+                      return (
+                        <button
+                          key={item.owner}
+                          type="button"
+                          onClick={() =>
+                            handleDrill(`Delayed Deals · ${item.owner} (${item.count} deals · ${formatACV(item.acv)})`, {
+                              kind: 'delayed_total',
+                              owner: item.owner,
+                              expectedCount: item.count,
+                            })
+                          }
+                          className="w-full text-left p-2 rounded-lg hover:bg-[var(--bg-secondary)]/70 transition-colors cursor-pointer space-y-1.5"
+                          title={`${item.owner}: ${formatACV(item.acv)} · ${item.count} deals (${sharePct.toFixed(1)}%)`}
+                        >
+                          <div className="grid grid-cols-[minmax(90px,1fr)_auto] items-baseline gap-2">
+                            <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate" title={item.owner}>
+                              {item.owner}
+                            </span>
+                            <div className="flex items-baseline gap-2 tabular-nums whitespace-nowrap shrink-0">
+                              <span className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                                {formatACV(item.acv)}
+                              </span>
+                              <span className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                                {item.count} {item.count === 1 ? 'deal' : 'deals'}
+                              </span>
+                              <span className="text-xs font-medium text-[var(--text-muted)] w-11 text-right">
+                                {sharePct.toFixed(1)}%
+                              </span>
+                            </div>
+                          </div>
+                          <div className="h-3.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{
+                                width: `${barPct}%`,
+                                background: 'linear-gradient(90deg, #0E7490 0%, #00A3AD 100%)',
+                              }}
+                            />
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </Card>
               )}
             </div>
-          </CardRow>
+          </div>
+        )
+      })()}
+
+      {/* ────────────────── 3. SLIPPAGE TO 2027 BLOCK (MERGED FULL-WIDTH TILE + SLIPPED FROM) ────────────────── */}
+      {(() => {
+        const slipCats = summary.slippage?.categories || (Array.isArray(summary.slippage?.by_category) ? Object.fromEntries(summary.slippage.by_category.map((x: any) => [x.category, x])) : summary.slippage?.by_category) || {}
+        const slipByRegion: { region?: string; label?: string; count: number; acv: number }[] = Array.isArray(summary.slippage?.by_region)
+          ? [...summary.slippage.by_region].sort((a, b) => (b.acv || 0) - (a.acv || 0))
+          : []
+        const totalSlipAcv = slipTot?.acv || 0
+        const totalSlipCnt = slipTot?.count || 0
+        const hasSlipDeals = totalSlipCnt > 0 || totalSlipAcv > 0
+        const maxSlipRegionAcv = Math.max(...slipByRegion.map((r) => r.acv || 0), 1)
+        const nextYrLabel = summary.slippage?.next_year || '2027'
+
+        return (
+          <div id="delayed-slippage-group" className="space-y-5 scroll-mt-24">
+            <SectionHeading
+              title={`Slippage to ${nextYrLabel}`}
+              subtitle={summary.slippage?.rule_caption || 'Renewals whose service started in past or current year, but close date slipped to next year.'}
+              badge={
+                summary.slippage?.total?.count != null ? (
+                  <span className="px-2 py-0.5 rounded text-xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
+                    {summary.slippage.total.count} deals · {formatACV(summary.slippage.total.acv)}
+                  </span>
+                ) : undefined
+              }
+              action={
+                summary.slippage_pct_of_quarter != null ? (
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 whitespace-nowrap">
+                    {summary.slippage_pct_of_quarter}% of Quarter Total ({formatACV(summary.slippage?.total?.acv || 0)} of {formatACV(summary.quarter_total_acv || 0)})
+                  </span>
+                ) : undefined
+              }
+            />
+
+            {/* Merged Full-Width Slippage Tile (Left: total, FC split, deltas; Right: Slippage by region finished bars) */}
+            <div className="rounded-xl bg-[var(--bg-card)] border border-[var(--border)] border-l-4 border-l-[#F59E0B] shadow-[var(--card-shadow)] p-5">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                {/* Left Column */}
+                <div className="lg:col-span-5 flex flex-col justify-between gap-4 h-full">
+                  <div
+                    onClick={() => hasSlipDeals && handleDrill(`Slippage to ${nextYrLabel} Total · ${formatCount(totalSlipCnt)} deals · ${formatACV(totalSlipAcv)}`, { kind: 'slippage' })}
+                    className={cn(hasSlipDeals ? 'cursor-pointer group' : 'cursor-default opacity-80')}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-sm font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                        Slippage to {nextYrLabel} Total
+                      </span>
+                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 tabular-nums">
+                        {formatCount(totalSlipCnt)} {totalSlipCnt === 1 ? 'deal' : 'deals'}
+                      </span>
+                    </div>
+                    <div className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--text-primary)] tabular-nums group-hover:underline">
+                      {formatACV(totalSlipAcv)}
+                    </div>
+                  </div>
+
+                  {/* Compact Commit / Best Case / Pipeline / Not yet proposed split */}
+                  <div className="grid grid-cols-2 gap-2">
+                    {['Commit', 'Best Case', 'Pipeline', 'Blank'].map((cat) => {
+                      const cObj = slipCats[cat] || { count: 0, acv: 0 }
+                      const label = cat === 'Blank' ? 'Not yet proposed' : cat
+                      const cnt = cObj.count || 0
+                      const acvVal = cObj.acv || 0
+                      const clickable = cnt > 0 || acvVal > 0
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          disabled={!clickable}
+                          onClick={() => clickable && handleDrill(`Slippage to ${nextYrLabel} · ${label} (${cnt} ${cnt === 1 ? 'deal' : 'deals'} · ${formatACV(acvVal)})`, { kind: 'slippage', category: cat })}
+                          className={cn(
+                            'p-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)]/50 text-left transition-colors',
+                            clickable ? 'cursor-pointer hover:border-amber-500/50 hover:bg-amber-500/5' : 'opacity-60 cursor-default'
+                          )}
+                        >
+                          <div className="text-xs font-semibold text-[var(--text-secondary)] truncate">{label}</div>
+                          <div className="flex items-baseline justify-between gap-2 mt-0.5 tabular-nums">
+                            <span className="text-sm font-extrabold text-[var(--text-primary)]">{formatACV(acvVal)}</span>
+                            <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{cnt} {cnt === 1 ? 'deal' : 'deals'}</span>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Deltas */}
+                  <DualBoxDisplay
+                    data={slipTot}
+                    isOverdue={false}
+                    catTitle={`Slippage to ${nextYrLabel}`}
+                    catKind="slippage"
+                  />
+                </div>
+
+                {/* Right Column: Horizontal Bar Chart aligned with Delayed Period Chart style */}
+                <div className="lg:col-span-7 flex flex-col justify-between lg:pl-6 lg:border-l lg:border-[var(--border-subtle)] h-full">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 mb-2 border-b border-[var(--border-subtle)] shrink-0">
+                    <div>
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                        Slippage by region
+                      </h3>
+                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                        Territory breakdown summing to Slippage Total
+                      </p>
+                    </div>
+                    <span className="text-xs font-semibold text-[var(--text-muted)] tabular-nums">
+                      {totalSlipCnt} deals · {formatACV(totalSlipAcv)}
+                    </span>
+                  </div>
+
+                  {slipByRegion.length === 0 ? (
+                    <p className="text-sm text-[var(--text-muted)] py-6 text-center my-auto">
+                      No slippage by region for this selection.
+                    </p>
+                  ) : (
+                    <div className="relative flex-1 flex flex-col justify-evenly gap-2 py-1">
+                      {/* Subtle vertical gridlines across the bar zone */}
+                      <div className="grid grid-cols-[120px_1fr_76px_64px_52px] sm:grid-cols-[150px_1fr_84px_70px_54px] items-stretch gap-3 pointer-events-none absolute inset-0 py-1 px-2">
+                        <div />
+                        <div className="relative h-full">
+                          <div className="absolute inset-y-0 left-1/4 border-l border-dashed border-slate-200/80 dark:border-slate-700/50" />
+                          <div className="absolute inset-y-0 left-1/2 border-l border-dashed border-slate-200/80 dark:border-slate-700/50" />
+                          <div className="absolute inset-y-0 left-3/4 border-l border-dashed border-slate-200/80 dark:border-slate-700/50" />
+                          <div className="absolute inset-y-0 right-0 border-l border-dashed border-slate-200/80 dark:border-slate-700/50" />
+                        </div>
+                        <div />
+                        <div />
+                        <div />
+                      </div>
+
+                      {(() => {
+                        const largestSlipRegionName = slipByRegion[0]?.region || slipByRegion[0]?.label
+                        return slipByRegion.map((reg) => {
+                          const rName = reg.region || reg.label || 'Unknown'
+                          const pct = totalSlipAcv > 0 ? ((reg.acv || 0) / totalSlipAcv) * 100 : 0
+                          const barWidthPct = Math.max(3, Math.min(100, ((reg.acv || 0) / maxSlipRegionAcv) * 100))
+                          const isLargest = rName === largestSlipRegionName && (reg.acv || 0) > 0
+                          return (
+                            <button
+                              key={rName}
+                              type="button"
+                              onClick={() => handleDrill(`Slippage to ${nextYrLabel} · ${rName} (${reg.count} ${reg.count === 1 ? 'deal' : 'deals'} · ${formatACV(reg.acv)})`, { kind: 'slippage', region: rName })}
+                              className={cn(
+                                'relative z-10 w-full grid grid-cols-[120px_1fr_76px_64px_52px] sm:grid-cols-[150px_1fr_84px_70px_54px] items-center gap-3 px-2 py-1.5 rounded-lg transition-colors cursor-pointer text-left',
+                                isLargest
+                                  ? 'bg-amber-500/8 dark:bg-amber-500/12 ring-1 ring-amber-500/25 hover:bg-amber-500/12'
+                                  : 'hover:bg-[var(--bg-secondary)]/70'
+                              )}
+                              title={`${rName}: ${formatACV(reg.acv)} · ${reg.count} deals (${pct.toFixed(1)}%)`}
+                            >
+                              <span className={cn(
+                                'text-xs sm:text-sm whitespace-nowrap truncate text-left',
+                                isLargest ? 'font-extrabold text-amber-700 dark:text-amber-300' : 'font-bold text-[var(--text-primary)]'
+                              )} title={rName}>
+                                {rName}
+                              </span>
+                              <div className="flex items-center min-w-0">
+                                <div
+                                  className="h-6 sm:h-7 rounded-md shadow-xs transition-all duration-300"
+                                  style={{
+                                    width: `${barWidthPct}%`,
+                                    background: isLargest
+                                      ? 'linear-gradient(90deg, #b45309 0%, #f59e0b 100%)'
+                                      : 'linear-gradient(90deg, #d97706 0%, #fbbf24 100%)',
+                                  }}
+                                />
+                              </div>
+                              <span className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums text-right whitespace-nowrap">
+                                {formatACV(reg.acv)}
+                              </span>
+                              <span className="text-xs font-semibold text-amber-700 dark:text-amber-400 tabular-nums text-right whitespace-nowrap">
+                                {reg.count} {reg.count === 1 ? 'deal' : 'deals'}
+                              </span>
+                              <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums text-right whitespace-nowrap">
+                                {pct.toFixed(1)}%
+                              </span>
+                            </button>
+                          )
+                        })
+                      })()}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Slipped From Side-by-Side Year Cards */}
+            <SlippageBreakdown
+              slippageSec={summary.slippage}
+              slipTot={summary.slippage_total || summary.slippage?.total}
+              onDealsClick={handleDrill}
+              hideTopCards={true}
+            />
+          </div>
         )
       })()}
 
@@ -1064,21 +1321,27 @@ function DelayedContent() {
             </div>
           </div>
 
-          <CardRow template="max-content minmax(0, 1fr)">
+          <CardRow template="minmax(0, 1.1fr) minmax(0, 1fr)">
             <Card padding="none" className="overflow-hidden h-full flex flex-col justify-between">
               <div>
-                <div className="p-3 border-b border-[var(--border)] bg-[var(--bg-secondary)]/30 flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">Lost deals by region</h3>
-                  <span className="text-[11px] text-[var(--text-muted)] font-mono">{lostByRegion.length} regions</span>
+                <div className="p-3.5 border-b border-[var(--border)] bg-[var(--bg-secondary)]/30 flex items-center justify-between">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-secondary)]">Lost deals by region</h3>
+                  <span className="text-xs text-[var(--text-muted)] font-mono">{lostByRegion.length} regions</span>
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="data-table text-xs text-left" style={{ width: 'max-content', minWidth: '100%' }}>
+                <div className="overflow-hidden">
+                  <table className="data-table w-full table-fixed text-sm text-left" style={{ width: '100%' }}>
+                    <colgroup>
+                      <col style={{ width: '40%' }} />
+                      <col style={{ width: '18%' }} />
+                      <col style={{ width: '24%' }} />
+                      <col style={{ width: '18%' }} />
+                    </colgroup>
                     <thead>
                       <tr>
-                        <th className="text-left col-label">Region</th>
-                        <th className="text-right col-num">Deals</th>
-                        <th className="text-right col-money">ACV</th>
-                        <th className="text-right col-pct">Share</th>
+                        <th className="text-left px-4 py-2.5">Region</th>
+                        <th className="text-center px-3 py-2.5">Deals</th>
+                        <th className="text-center px-3 py-2.5">ACV</th>
+                        <th className="text-center px-4 py-2.5">Share</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1088,10 +1351,12 @@ function DelayedContent() {
                           className="hover:bg-[var(--bg-secondary)]/50 cursor-pointer transition-colors"
                           onClick={() => handleDrill(`Lost Deals · ${r.name}`, { kind: 'lost', compare: 'period_start', region: r.name })}
                         >
-                          <td className="col-label font-medium text-[var(--text-primary)] truncate" title={r.name}>{r.name}</td>
-                          <td className="text-right tabular-nums col-num">{r.count}</td>
-                          <td className="text-right tabular-nums font-semibold col-money">{formatACV(r.acv)}</td>
-                          <td className="text-right tabular-nums text-[var(--text-muted)] col-pct">{r.pct.toFixed(1)}%</td>
+                          <td className="px-4 py-3 text-left font-semibold text-[var(--text-primary)] truncate" title={r.name}>{r.name}</td>
+                          <td className="px-3 py-3 text-center tabular-nums">{r.count}</td>
+                          <td className="px-3 py-3 text-center tabular-nums font-bold">{formatACV(r.acv)}</td>
+                          <td className="px-4 py-3 text-center tabular-nums text-[var(--text-muted)] font-medium">
+                            {r.pct.toFixed(1)}%
+                          </td>
                         </tr>
                       ))}
                       {lostByRegion.length === 0 && (
@@ -1158,16 +1423,16 @@ function DelayedContent() {
         const totalCount = summary.needs_review?.total_count || reviewList.reduce((acc: number, x: any) => acc + (x.count || 0), 0)
 
         return (
-          <CardRow template="max-content minmax(0, 1fr)" id="delayed-needs-review">
-            <Card padding="none" className="h-full flex flex-col justify-between">
+          <div id="delayed-needs-review" className="scroll-mt-24">
+            <Card padding="none" className="w-full flex flex-col justify-between border border-[var(--border)] shadow-xs">
               <div>
-                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-[var(--border)] p-4">
+                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-[var(--border)] px-5 py-4">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <h2 className="text-base font-bold text-[var(--text-primary)]">
                         Needs review
                       </h2>
-                      <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-amber-500/20 text-amber-800 dark:text-amber-300">
+                      <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-amber-500/20 text-amber-800 dark:text-amber-300">
                         {totalCount} deals
                       </span>
                     </div>
@@ -1175,33 +1440,40 @@ function DelayedContent() {
                       Deals requiring inspection. Exceptions and data-quality checks tracked alongside renewals.
                     </p>
                   </div>
-                  <div className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                  <div className="text-sm font-bold text-amber-700 dark:text-amber-400">
                     Total Exception ACV: {formatACV(totalAcv)}
                   </div>
                 </div>
 
-                <div className="overflow-x-auto p-4">
-                  <table className="data-table text-xs text-left" style={{ width: 'max-content', minWidth: '100%' }}>
+                <div className="p-4">
+                  <table className="data-table w-full table-fixed text-sm text-left" style={{ width: '100%' }}>
+                    <colgroup>
+                      <col style={{ width: '24%' }} />
+                      <col style={{ width: '10%' }} />
+                      <col style={{ width: '13%' }} />
+                      <col style={{ width: '39%' }} />
+                      <col style={{ width: '14%' }} />
+                    </colgroup>
                     <thead>
                       <tr className="bg-[var(--bg-secondary)]/50 text-[var(--text-secondary)]">
-                        <th className="text-left font-semibold">Review Type</th>
-                        <th className="text-right font-semibold">Deals</th>
-                        <th className="text-right font-semibold">ACV</th>
-                        <th className="text-left font-semibold">Explanation</th>
-                        <th className="text-right font-semibold">Action</th>
+                        <th className="px-3 py-2.5 text-left font-bold">Review Type</th>
+                        <th className="px-2 py-2.5 text-center font-bold">Deals</th>
+                        <th className="px-2 py-2.5 text-center font-bold">ACV</th>
+                        <th className="px-3 py-2.5 text-center font-bold">Explanation</th>
+                        <th className="px-3 py-2.5 text-center font-bold">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border)]">
                       {reviewList.map((t: any) => (
                         <tr key={t.type || t.type_id || t.title} className="hover:bg-[var(--bg-secondary)]/50 transition-colors">
-                          <td className="font-bold text-[var(--text-primary)]">{t.title}</td>
-                          <td className="text-right font-semibold tabular-nums">{t.count}</td>
-                          <td className="text-right font-semibold tabular-nums text-amber-700 dark:text-amber-300">{formatACV(t.acv)}</td>
-                          <td className="text-[var(--text-secondary)] text-[11px] max-w-md">{t.description || t.explanation}</td>
-                          <td className="text-right">
+                          <td className="px-3 py-3 text-left font-bold text-[var(--text-primary)] truncate" title={t.title}>{t.title}</td>
+                          <td className="px-2 py-3 text-center font-semibold tabular-nums whitespace-nowrap">{t.count}</td>
+                          <td className="px-2 py-3 text-center font-semibold tabular-nums text-amber-700 dark:text-amber-300 whitespace-nowrap">{formatACV(t.acv)}</td>
+                          <td className="px-3 py-3 text-center text-[var(--text-secondary)] text-xs leading-relaxed">{t.description || t.explanation}</td>
+                          <td className="px-3 py-3 text-center whitespace-nowrap">
                             <button
                               onClick={() => handleDrill(t.title, { kind: 'needs_review', review_type: t.type || t.type_id })}
-                              className="px-2.5 py-1 rounded bg-[var(--bg-primary)] border border-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-500/20 transition-colors cursor-pointer text-xs"
+                              className="px-3 py-1.5 rounded-md bg-[var(--bg-primary)] border border-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-500/20 transition-colors cursor-pointer text-xs whitespace-nowrap"
                             >
                               View deals →
                             </button>
@@ -1212,47 +1484,26 @@ function DelayedContent() {
                   </table>
                 </div>
               </div>
-              <div className="p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)]/20 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="px-5 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)]/20 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
                 <div>
-                  <span className="text-[10px] text-[var(--text-muted)] block uppercase font-medium">Total Exceptions</span>
-                  <span className="font-bold text-amber-600 dark:text-amber-400 tabular-nums">{totalCount} deals</span>
+                  <span className="text-xs text-[var(--text-muted)] block uppercase font-medium">Total Exceptions</span>
+                  <span className="text-sm font-bold text-amber-600 dark:text-amber-400 tabular-nums">{totalCount} deals</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--text-muted)] block uppercase font-medium">Exception Value</span>
-                  <span className="font-bold text-[var(--text-primary)] tabular-nums">{formatACV(totalAcv)}</span>
+                  <span className="text-xs text-[var(--text-muted)] block uppercase font-medium">Exception Value</span>
+                  <span className="text-sm font-bold text-[var(--text-primary)] tabular-nums">{formatACV(totalAcv)}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--text-muted)] block uppercase font-medium">Flagged Categories</span>
-                  <span className="font-bold text-[var(--text-primary)] tabular-nums">{reviewList.length} categories</span>
+                  <span className="text-xs text-[var(--text-muted)] block uppercase font-medium">Flagged Categories</span>
+                  <span className="text-sm font-bold text-[var(--text-primary)] tabular-nums">{reviewList.length} categories</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--text-muted)] block uppercase font-medium">Primary Flag</span>
-                  <span className="font-bold text-[var(--text-primary)] truncate block" title={reviewList[0]?.title}>{reviewList[0]?.title || '—'}</span>
+                  <span className="text-xs text-[var(--text-muted)] block uppercase font-medium">Primary Flag</span>
+                  <span className="text-sm font-bold text-[var(--text-primary)] truncate block" title={reviewList[0]?.title}>{reviewList[0]?.title || '—'}</span>
                 </div>
               </div>
             </Card>
-
-            <ChartCard
-              title="Why Deals Need Review"
-              subtitle="Exception distribution by type"
-              type="vertical-bars"
-              data={reviewList.map((t: any) => ({
-                label: t.title,
-                value: t.acv || 0,
-                formattedValue: formatACV(t.acv || 0),
-                sublabel: `${t.count} ${t.count === 1 ? 'deal' : 'deals'}`,
-                dealsCount: t.count,
-                color: '#F59E0B',
-                onClick: () => handleDrill(t.title, { kind: 'needs_review', review_type: t.type || t.type_id }),
-              }))}
-              footer={
-                <div className="text-[11px] text-[var(--text-muted)] flex items-center justify-between">
-                  <span>{totalCount} total exceptions</span>
-                  <span>Click bars or buttons to inspect</span>
-                </div>
-              }
-            />
-          </CardRow>
+          </div>
         )
       })()}
 
@@ -1269,29 +1520,29 @@ function DelayedContent() {
               </p>
             </div>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-hidden">
             <table className="data-table table-enterprise w-full text-xs">
               <thead>
                 <tr>
                   <th className="text-left">Manual Sheet</th>
-                  <th className="text-right">Rule Deals</th>
-                  <th className="text-right">Sheet Deals</th>
-                  <th className="text-right">Matched</th>
-                  <th className="text-right">Missing in Rule</th>
-                  <th className="text-right">Extra in Rule</th>
+                  <th className="text-center">Rule Deals</th>
+                  <th className="text-center">Sheet Deals</th>
+                  <th className="text-center">Matched</th>
+                  <th className="text-center">Missing in Rule</th>
+                  <th className="text-center">Extra in Rule</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {summary.reconciliation.sheets.map((sh: any) => (
                   <tr key={sh.sheet_name}>
-                    <td className="font-semibold text-[var(--text-primary)]">{sh.sheet_name}</td>
-                    <td className="text-right tabular-nums">{sh.rule_deals_count}</td>
-                    <td className="text-right tabular-nums">{sh.sheet_deals_count}</td>
-                    <td className="text-right tabular-nums font-semibold text-emerald-600">{sh.matched_count}</td>
-                    <td className="text-right tabular-nums font-semibold text-rose-600">
+                    <td className="text-left font-semibold text-[var(--text-primary)]">{sh.sheet_name}</td>
+                    <td className="text-center tabular-nums">{sh.rule_deals_count}</td>
+                    <td className="text-center tabular-nums">{sh.sheet_deals_count}</td>
+                    <td className="text-center tabular-nums font-semibold text-emerald-600">{sh.matched_count}</td>
+                    <td className="text-center tabular-nums font-semibold text-rose-600">
                       {sh.missing_in_rule?.length || 0}
                     </td>
-                    <td className="text-right tabular-nums font-semibold text-amber-600">
+                    <td className="text-center tabular-nums font-semibold text-amber-600">
                       {sh.extra_in_rule?.length || 0}
                     </td>
                   </tr>

@@ -40,12 +40,19 @@ export default {
         ],
       },
       fontSize: {
-        'page-title': ['1.5rem', { lineHeight: '2rem', fontWeight: '700' }], // 24px
-        'section-title': ['1rem', { lineHeight: '1.5rem', fontWeight: '600' }], // 16px
-        'card-label': ['0.75rem', { lineHeight: '1rem', fontWeight: '500' }], // 12px
-        'big-number': ['1.5rem', { lineHeight: '2rem', fontWeight: '700' }], // 24px
-        body: ['0.875rem', { lineHeight: '1.25rem', fontWeight: '400' }], // 14px
-        caption: ['0.75rem', { lineHeight: '1rem', fontWeight: '400' }], // 12px
+        xs: ['0.8125rem', { lineHeight: '1.25rem' }], // 13px
+        sm: ['0.9375rem', { lineHeight: '1.375rem' }], // 15px
+        base: ['1.0625rem', { lineHeight: '1.55rem' }], // 17px
+        lg: ['1.25rem', { lineHeight: '1.75rem' }], // 20px
+        xl: ['1.4375rem', { lineHeight: '2rem' }], // 23px
+        '2xl': ['1.75rem', { lineHeight: '2.25rem' }], // 28px
+        '3xl': ['2.125rem', { lineHeight: '2.5rem' }], // 34px
+        'page-title': ['1.75rem', { lineHeight: '2.25rem', fontWeight: '700' }], // 28px
+        'section-title': ['1.15rem', { lineHeight: '1.65rem', fontWeight: '700' }], // ~18.4px
+        'card-label': ['0.8125rem', { lineHeight: '1.15rem', fontWeight: '600' }], // 13px
+        'big-number': ['1.75rem', { lineHeight: '2.2rem', fontWeight: '800' }], // 28px
+        body: ['0.9375rem', { lineHeight: '1.4rem', fontWeight: '400' }], // 15px
+        caption: ['0.8125rem', { lineHeight: '1.15rem', fontWeight: '500' }], // 13px
       },
       spacing: {
         1: '4px',

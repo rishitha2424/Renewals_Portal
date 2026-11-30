@@ -351,15 +351,15 @@ export default function Expiry() {
 
       {/* FY2026 & FY2027 Tables Stacked (Left) + Expiry Profile & Closure Progress (Right) */}
       <ErrorBoundary compact sectionTitle="Expiry Grids">
-        <CardRow template="max-content minmax(360px, 1fr)" id="expiry-grids-section">
-          {/* Left Column: Stacked FY Tables with SAME width (R2) */}
-          <div className="flex flex-col gap-5 h-full">
+        <CardRow template="minmax(0, 1.15fr) minmax(0, 1fr)" id="expiry-grids-section">
+          {/* Left Column: Stacked FY Tables fitting inside card cleanly */}
+          <div className="flex flex-col gap-5 h-full min-w-0">
             {grid1 && (
-              <div id={`expiry-grid-${fy1}`}>
+              <div id={`expiry-grid-${fy1}`} className="flex-1 flex flex-col">
                 <CompactGrid
                   title={`FY ${fy1} Expiry (${periodMode === 'fiscal' ? 'Fiscal Period' : 'Service End Date'})`}
                   columns={cols1}
-                  columnLabels={{ 'Blank': 'Deleted / lost in snapshot' }}
+                  columnLabels={{ 'Blank': 'Deleted / lost' }}
                   rows={grid1.rows.map((r: any) => ({ id: r.quarter, label: r.label, cells: r.cells, total: r.total }))}
                   totals={grid1.totals}
                   deltas={deltas1}
@@ -368,16 +368,17 @@ export default function Expiry() {
                   onCellClick={(quarter, cat, title) => handleCellClick(quarter, cat === 'Total' ? null : cat, title)}
                   rowLabelName="Quarter"
                   compareDate={sum.compare_date}
+                  fillHeight={true}
                 />
               </div>
             )}
 
             {grid2 && (
-              <div id={`expiry-grid-${fy2}`}>
+              <div id={`expiry-grid-${fy2}`} className="flex-1 flex flex-col">
                 <CompactGrid
                   title={`FY ${fy2} Expiry (${periodMode === 'fiscal' ? 'Fiscal Period' : 'Service End Date'})`}
                   columns={cols2}
-                  columnLabels={{ 'Blank': 'Deleted / lost in snapshot' }}
+                  columnLabels={{ 'Blank': 'Deleted / lost' }}
                   rows={grid2.rows.map((r: any) => ({ id: r.quarter, label: r.label, cells: r.cells, total: r.total }))}
                   totals={grid2.totals}
                   deltas={deltas2}
@@ -386,6 +387,7 @@ export default function Expiry() {
                   onCellClick={(quarter, cat, title) => handleCellClick(quarter, cat === 'Total' ? null : cat, title)}
                   rowLabelName="Quarter"
                   compareDate={sum.compare_date}
+                  fillHeight={true}
                 />
               </div>
             )}

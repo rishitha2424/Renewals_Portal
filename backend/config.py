@@ -12,6 +12,16 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
+def mask_identifier(val: Optional[str]) -> str:
+    """Mask directory/subject identifiers so full IDs are never leaked or logged."""
+    s = (val or "").strip()
+    if not s:
+        return ""
+    if len(s) > 8:
+        return f"{s[:4]}••••{s[-4:]}"
+    return "••••"
+
+
 def get_env_file_path() -> Path:
     """Return the absolute path to the .env file."""
     candidates = [
@@ -162,6 +172,7 @@ class Settings(BaseSettings):
     AZURE_CLIENT_ID: str = ""
     AZURE_CLIENT_SECRET: str = ""
     SSO_REDIRECT_URI: str = ""
+    AZURE_REDIRECT_URI: str = ""
     SSO_ALLOWED_DOMAINS: str = ""
     SSO_EMAIL_CLAIM: str = "email,preferred_username,upn"
     SSO_LOCAL_LOGIN_ENABLED: bool = True
@@ -299,12 +310,12 @@ class Settings(BaseSettings):
 
     @property
     def app_base_path(self) -> str:
-        """Normalized application base path ('/' or '/<subpath>/') inferred from APP_BASE_URL or SSO_REDIRECT_URI."""
+        """Normalized application base path ('/' or '/<subpath>/') inferred from APP_BASE_URL or redirect URI."""
         import urllib.parse
         raw_path = urllib.parse.urlparse((self.APP_BASE_URL or "").strip()).path.strip("/")
         if raw_path:
             return f"/{raw_path}/"
-        sso_uri = (self.SSO_REDIRECT_URI or "").strip()
+        sso_uri = (self.SSO_REDIRECT_URI or self.AZURE_REDIRECT_URI or "").strip()
         if sso_uri:
             sso_path = urllib.parse.urlparse(sso_uri).path
             if sso_path.endswith("/api/auth/sso/callback"):
@@ -317,8 +328,44 @@ class Settings(BaseSettings):
     def effective_sso_redirect_uri(self) -> str:
         if self.SSO_REDIRECT_URI and self.SSO_REDIRECT_URI.strip():
             return self.SSO_REDIRECT_URI.strip()
+        if self.AZURE_REDIRECT_URI and self.AZURE_REDIRECT_URI.strip():
+            return self.AZURE_REDIRECT_URI.strip()
         base = (self.APP_BASE_URL or "http://localhost:5173").rstrip("/")
         return f"{base}/api/auth/sso/callback"
+
+    @property
+    def effective_app_base_url(self) -> str:
+        base = (self.APP_BASE_URL or "").strip().rstrip("/")
+        if base:
+            return base
+        cb = self.effective_sso_redirect_uri
+        if cb.endswith("/api/auth/sso/callback"):
+            return cb[: -len("/api/auth/sso/callback")].rstrip("/")
+        return "http://localhost:5173"
+
+    def get_sso_url_readout(self) -> dict:
+        """Compute exact Entra ID URLs and OIDC protocol metadata from live config."""
+        base = self.effective_app_base_url
+        callback_uri = self.effective_sso_redirect_uri
+        if (self.SSO_REDIRECT_URI or "").strip():
+            redirect_source = "SSO_REDIRECT_URI"
+        elif (self.AZURE_REDIRECT_URI or "").strip():
+            redirect_source = "AZURE_REDIRECT_URI"
+        else:
+            redirect_source = "APP_BASE_URL"
+        return {
+            "redirect_uri": callback_uri,
+            "redirect_uri_source": redirect_source,
+            "login_start_url": f"{base}/api/auth/sso/login",
+            "app_logout_route": f"{base}/api/auth/logout",
+            "post_logout_redirect_uri": f"{base}/login",
+            "front_channel_logout_uri": "not required",
+            "claims_read": ["email", "preferred_username", "upn", "name", "oid", "tid"],
+            "oid_fallback_claim": "sub",
+            "client_type": "Server-side confidential web client (Authorization Code + PKCE S256)",
+            "permissions_needed": ["openid", "profile", "email"],
+            "graph_api_calls": False,
+        }
 
     def get_sso_public_config(self) -> dict:
         """Safe public SSO configuration. Never leaks secrets or tenant details."""
@@ -327,31 +374,42 @@ class Settings(BaseSettings):
             "sso_enabled": bool(self.SSO_ENABLED),
             "sso_local_login_enabled": bool(self.SSO_LOCAL_LOGIN_ENABLED),
             "sso_password_login_for_users": bool(self.SSO_PASSWORD_LOGIN_FOR_USERS),
+            "test_mode": bool(self.SSO_ENABLED and self.SSO_PASSWORD_LOGIN_FOR_USERS),
+            "provider_name": "Microsoft Entra ID",
+            "button_label": "Sign in with Microsoft",
+            "login_url": f"{self.app_base_path}api/auth/sso/login",
             "allowed_domains": domains,
             "redirect_uri": self.effective_sso_redirect_uri,
         }
 
     def get_sso_admin_diagnostics(self) -> dict:
-        """Safe admin diagnostics with secrets masked."""
-        def mask_val(v: str) -> str:
-            v = (v or "").strip()
-            if not v:
-                return "(not configured)"
-            if len(v) <= 8:
-                return "••••••••"
-            return f"{v[:4]}••••••••{v[-4:]}"
+        """Safe admin diagnostics with secrets and Entra IDs masked."""
+        masked_tid = mask_identifier(self.AZURE_TENANT_ID) or "(not configured)"
+        masked_cid = mask_identifier(self.AZURE_CLIENT_ID) or "(not configured)"
+        domains = [d.strip().lower() for d in self.SSO_ALLOWED_DOMAINS.split(",") if d.strip()] if self.SSO_ALLOWED_DOMAINS else []
+        secret_configured = bool(self.AZURE_CLIENT_SECRET and self.AZURE_CLIENT_SECRET.strip())
+        secret_expires = (self.SSO_CLIENT_SECRET_EXPIRES or "").strip() or None
+        url_readout = self.get_sso_url_readout()
 
         return {
             "sso_enabled": bool(self.SSO_ENABLED),
-            "tenant_id_masked": mask_val(self.AZURE_TENANT_ID),
-            "client_id_masked": mask_val(self.AZURE_CLIENT_ID),
+            "test_mode": bool(self.SSO_ENABLED and self.SSO_PASSWORD_LOGIN_FOR_USERS),
+            "tenant_id": masked_tid,
+            "client_id": masked_cid,
+            "tenant_id_masked": masked_tid,
+            "client_id_masked": masked_cid,
+            "client_secret_configured": secret_configured,
+            "client_secret_expires": secret_expires,
+            "secret_configured": secret_configured,
+            "secret_expires": secret_expires or "(no expiry date set)",
             "redirect_uri": self.effective_sso_redirect_uri,
-            "allowed_domains": self.SSO_ALLOWED_DOMAINS or "(all domains allowed)",
+            "allowed_domains": domains,
+            "allowed_domains_display": self.SSO_ALLOWED_DOMAINS or "(all domains allowed)",
+            "email_claim": self.SSO_EMAIL_CLAIM,
             "email_claim_priority": self.SSO_EMAIL_CLAIM,
             "local_login_enabled": bool(self.SSO_LOCAL_LOGIN_ENABLED),
             "password_login_for_users": bool(self.SSO_PASSWORD_LOGIN_FOR_USERS),
-            "secret_configured": bool(self.AZURE_CLIENT_SECRET and self.AZURE_CLIENT_SECRET.strip()),
-            "secret_expires": self.SSO_CLIENT_SECRET_EXPIRES or "(no expiry date set)",
+            "urls": url_readout,
         }
 
     @property

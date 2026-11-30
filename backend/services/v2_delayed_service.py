@@ -749,18 +749,49 @@ class V2DelayedService:
                 }
             return res_fc
 
-        # Slipped from breakdown table
+        # Slipped from breakdown table (years -> quarters with slippage value)
         slipped_from_list = []
         if not slipped_pos_df.empty:
             s_exp_years = sorted([int(d.year) for d in slipped_pos_df["_service_start_date"].dropna() if d.year >= 1900])
             for ey in sorted(list(set(s_exp_years))):
                 sub_ey = slipped_pos_df[slipped_pos_df["_service_start_date"].apply(lambda d: d.year == ey if d else False)]
+                quarters_list = []
+                for q_num in (1, 2, 3, 4):
+                    q_key = f"Q{q_num}-{ey}"
+                    sub_q = sub_ey[
+                        sub_ey["_service_start_date"].apply(
+                            lambda d, target_q=q_key: ScopeService.quarter_of(d) == target_q if (d and d.year >= 1900) else False
+                        )
+                    ]
+                    q_acv = _safe_acv(sub_q)
+                    if len(sub_q) > 0 or q_acv != 0:
+                        quarters_list.append({
+                            "quarter": q_key,
+                            "label": ScopeService.quarter_label(q_key),
+                            "short_label": f"Q{q_num}",
+                            "count": len(sub_q),
+                            "acv": q_acv,
+                        })
                 slipped_from_list.append({
                     "start_year": ey,
                     "expiry_year": ey,
                     "count": len(sub_ey),
                     "acv": _safe_acv(sub_ey),
+                    "quarters": quarters_list,
                 })
+
+        # Slippage by region (sums to slippage total)
+        slippage_by_region = []
+        if not slipped_pos_df.empty and "region" in slipped_pos_df.columns:
+            for reg_val in slipped_pos_df["region"].dropna().unique():
+                r_df = slipped_pos_df[slipped_pos_df["region"] == reg_val]
+                slippage_by_region.append({
+                    "region": reg_val,
+                    "label": reg_val,
+                    "count": len(r_df),
+                    "acv": _safe_acv(r_df),
+                })
+            slippage_by_region.sort(key=lambda x: x["acv"], reverse=True)
 
         slip_top_deal = None
         if not slipped_pos_df.empty:
@@ -793,6 +824,7 @@ class V2DelayedService:
                 "acv": _safe_acv(slipped_pos_df),
             },
             "categories": _fc_breakdown(slipped_pos_df),
+            "by_region": slippage_by_region,
             "slipped_from": slipped_from_list,
             "buckets": slipped_from_list,
         }
@@ -1040,7 +1072,24 @@ class V2DelayedService:
         total_delayed_acv = _safe_acv(del_tot_df)
         delayed_pct_of_quarter = round((total_delayed_acv / quarter_total_acv * 100), 1) if quarter_total_acv > 0 and total_delayed_acv else 0.0
 
+        # Delayed renewals by period that caused the delay (Service Start Date quarter, chronologically sorted)
+        delayed_by_period = []
+        if not del_tot_df.empty:
+            period_series = del_tot_df["_service_start_date"].apply(
+                lambda d: ScopeService.quarter_of(d) if (d and d.year >= 1900) else None
+            )
+            valid_periods = [p for p in period_series.dropna().unique() if p]
+            for p_key in sorted(valid_periods, key=_parse_fp):
+                p_df = del_tot_df[period_series == p_key]
+                delayed_by_period.append({
+                    "period": p_key,
+                    "label": ScopeService.quarter_label(p_key),
+                    "count": len(p_df),
+                    "acv": _safe_acv(p_df),
+                })
+
         result_payload = {
+            "page_title": "Delayed Renewals and Slippage",
             "data_slice": target_q_label,
             "data_slice_key": target_p_str,
             "period_type": ptype,
@@ -1073,6 +1122,7 @@ class V2DelayedService:
             "trend": trend_items,
             "newly_delayed": newly_delayed,
             # Breakdowns
+            "by_period": delayed_by_period,
             "by_region": _aggregate_by("region"),
             "by_bu": _aggregate_by("business_unit"),
             "by_category": _aggregate_by("forecast_category"),
@@ -1108,6 +1158,8 @@ class V2DelayedService:
         filter_spec: Optional[ScopeService.FilterSpec] = None,
         expiry_year: int | None = None,
         start_year: int | None = None,
+        start_period: str | None = None,
+        start_quarter: str | None = None,
         close_year: int | None = None,
         split_key: str | None = None,
         review_type: str | None = None,
@@ -1287,6 +1339,14 @@ class V2DelayedService:
                     df = df[df[col].fillna("").astype(str).str.strip().str.lower().isin(["", "unassigned", "none"])]
                 else:
                     df = df[df[col].fillna("").astype(str).str.strip().str.lower() == owner_clean]
+        eff_period_filter = start_period or start_quarter
+        if eff_period_filter and eff_period_filter != "All" and not df.empty:
+            p_target = eff_period_filter.strip()
+            df = df[
+                df["_service_start_date"].apply(
+                    lambda d: ScopeService.quarter_of(d) == p_target if (d and d.year >= 1900) else False
+                )
+            ]
         if ageing and not df.empty:
             if "days_overdue" not in df.columns:
                 df["days_overdue"] = df["_close_date"].apply(lambda d: max(0, (t_snap.snapshot_date - d).days) if d else 0)
