@@ -1124,3 +1124,304 @@ def test_alembic_migration_0014_sso_identity_binding_and_schema_health():
             os.remove(db_path)
 
 
+def test_sso_only_invitation_and_resend_has_no_password_link(sso_test_env, caplog):
+    """
+    When SSO_ENABLED=True and SSO_PASSWORD_LOGIN_FOR_USERS=False:
+    1. Creating a user sends an invitation mail titled "You have been given access to Mobileum Horizon".
+    2. Body includes user's name and role, "Sign in with Microsoft", "Open Mobileum Horizon" button to /renewals/login,
+       and states that no separate password is needed — with NO set-password link.
+    3. Resending invitation (/invite-link) uses the same SSO-only logic (no token/invite link).
+    4. Email delivery logging works without logging email addresses or tokens in application logs.
+    """
+    import logging
+    from backend.models.user import EmailOutbox, UserToken
+
+    client = TestClient(app)
+    db = sso_test_env["db"]
+    owner = sso_test_env["owner"]
+
+    orig_sso = settings.SSO_ENABLED
+    orig_pw_users = settings.SSO_PASSWORD_LOGIN_FOR_USERS
+    orig_app_base = settings.APP_BASE_URL
+    orig_testing = settings.TESTING
+    try:
+        settings.SSO_ENABLED = True
+        settings.SSO_PASSWORD_LOGIN_FOR_USERS = False
+        settings.APP_BASE_URL = "https://portal.example.com/renewals"
+        settings.TESTING = True
+
+        admin_tok = sign_session_token(owner)
+        client.cookies.clear()
+        client.cookies.set("auth_token", admin_tok)
+
+        target_email = "sso.invite.only@mobileum.com"
+        caplog.set_level(logging.INFO)
+        create_resp = client.post(
+            "/api/admin/users",
+            json={
+                "name": "Elena Vance",
+                "email": target_email,
+                "role": "kam",
+                "owner_name": "Elena Vance",
+            },
+        )
+        assert create_resp.status_code == 200
+        cdata = create_resp.json()
+        assert cdata["sso_only"] is True
+        assert cdata["invite_url"] is None
+        created_uid = cdata["user_id"]
+
+        created_user = db.query(User).filter(User.id == created_uid).first()
+        assert created_user is not None
+        assert created_user.must_change_password is False
+        assert db.query(UserToken).filter(UserToken.user_id == created_uid).count() == 0
+
+        invite_mail = (
+            db.query(EmailOutbox)
+            .filter(EmailOutbox.recipient_email == target_email, EmailOutbox.template_type == "invite")
+            .order_by(EmailOutbox.created_at.desc())
+            .first()
+        )
+        assert invite_mail is not None
+        assert invite_mail.subject == "You have been given access to Mobileum Horizon"
+        assert invite_mail.recipient_role == "kam"
+        assert invite_mail.recipient_user_id == created_uid
+        assert "Elena Vance" in invite_mail.body_html
+        assert "Account Owner (KAM)" in invite_mail.body_html
+        assert "Sign in with Microsoft" in invite_mail.body_html
+        assert "Open Mobileum Horizon" in invite_mail.body_html
+        assert "https://portal.example.com/renewals/login" in invite_mail.body_html
+        assert "No separate password is needed" in invite_mail.body_html
+        assert "/invite/" not in invite_mail.body_html
+        assert "/set-password/" not in invite_mail.body_html
+        assert "Prefer a password?" not in invite_mail.body_html
+
+        # Resend invitation via /invite-link follows the exact same SSO-only rule
+        resend_resp = client.post(f"/api/admin/users/{created_uid}/invite-link")
+        assert resend_resp.status_code == 200
+        rdata = resend_resp.json()
+        assert rdata["sso_only"] is True
+        assert rdata["invite_url"] is None
+        assert rdata["invite_link"] is None
+        assert rdata["token"] is None
+
+        all_invites = (
+            db.query(EmailOutbox)
+            .filter(EmailOutbox.recipient_email == target_email, EmailOutbox.template_type == "invite")
+            .all()
+        )
+        assert len(all_invites) == 2
+        assert target_email not in caplog.text
+    finally:
+        settings.SSO_ENABLED = orig_sso
+        settings.SSO_PASSWORD_LOGIN_FOR_USERS = orig_pw_users
+        settings.APP_BASE_URL = orig_app_base
+        settings.TESTING = orig_testing
+
+
+def test_test_mode_and_sso_disabled_invitations_include_optional_link(sso_test_env):
+    """
+    When SSO_PASSWORD_LOGIN_FOR_USERS=True (test mode) OR SSO_ENABLED=False:
+    1. Subject is "You have been given access to Mobileum Horizon".
+    2. Microsoft sign-in instruction appears first ONLY when SSO_ENABLED=True.
+    3. Both include "Open Mobileum Horizon" (/renewals/login) and smaller optional "Prefer a password? Set one here"
+       with a single-use 72-hour invite link.
+    """
+    from backend.models.user import EmailOutbox
+
+    client = TestClient(app)
+    db = sso_test_env["db"]
+    owner = sso_test_env["owner"]
+
+    orig_sso = settings.SSO_ENABLED
+    orig_pw_users = settings.SSO_PASSWORD_LOGIN_FOR_USERS
+    orig_app_base = settings.APP_BASE_URL
+    orig_testing = settings.TESTING
+    try:
+        settings.APP_BASE_URL = "https://portal.example.com/renewals"
+        settings.TESTING = True
+
+        admin_tok = sign_session_token(owner)
+        client.cookies.clear()
+        client.cookies.set("auth_token", admin_tok)
+
+        # Case A: Test Mode (SSO enabled + user password login allowed)
+        settings.SSO_ENABLED = True
+        settings.SSO_PASSWORD_LOGIN_FOR_USERS = True
+        r_test = client.post(
+            "/api/admin/users",
+            json={"name": "Test Mode User", "email": "test.mode.invite@mobileum.com", "role": "management"},
+        )
+        assert r_test.status_code == 200
+        d_test = r_test.json()
+        assert d_test["sso_only"] is False
+        assert d_test["invite_url"].startswith("https://portal.example.com/renewals/invite/")
+
+        mail_a = (
+            db.query(EmailOutbox)
+            .filter(EmailOutbox.recipient_email == "test.mode.invite@mobileum.com", EmailOutbox.template_type == "invite")
+            .order_by(EmailOutbox.created_at.desc())
+            .first()
+        )
+        assert mail_a is not None
+        assert mail_a.subject == "You have been given access to Mobileum Horizon"
+        assert mail_a.recipient_role == "management"
+        assert "Management" in mail_a.body_html
+        assert "Sign in with Microsoft" in mail_a.body_html
+        assert "Open Mobileum Horizon" in mail_a.body_html
+        assert "Prefer a password?" in mail_a.body_html
+        assert "Set one here" in mail_a.body_html
+        assert "72 hours" in mail_a.body_html
+        assert d_test["invite_url"] in mail_a.body_html
+        assert mail_a.body_html.index("Sign in with Microsoft") < mail_a.body_html.index("Prefer a password?")
+
+        # Case B: SSO Disabled (local login only)
+        settings.SSO_ENABLED = False
+        settings.SSO_PASSWORD_LOGIN_FOR_USERS = False
+        r_local = client.post(
+            "/api/admin/users",
+            json={"name": "Local Mode User", "email": "local.mode.invite@mobileum.com", "role": "admin"},
+        )
+        assert r_local.status_code == 200
+        d_local = r_local.json()
+        assert d_local["invite_url"].startswith("https://portal.example.com/renewals/invite/")
+
+        mail_b = (
+            db.query(EmailOutbox)
+            .filter(EmailOutbox.recipient_email == "local.mode.invite@mobileum.com", EmailOutbox.template_type == "invite")
+            .order_by(EmailOutbox.created_at.desc())
+            .first()
+        )
+        assert mail_b is not None
+        assert mail_b.subject == "You have been given access to Mobileum Horizon"
+        assert "Administrator" in mail_b.body_html
+        assert "Sign in with Microsoft" not in mail_b.body_html
+        assert "Open Mobileum Horizon" in mail_b.body_html
+        assert "Prefer a password?" in mail_b.body_html
+        assert "Set one here" in mail_b.body_html
+        assert d_local["invite_url"] in mail_b.body_html
+    finally:
+        settings.SSO_ENABLED = orig_sso
+        settings.SSO_PASSWORD_LOGIN_FOR_USERS = orig_pw_users
+        settings.APP_BASE_URL = orig_app_base
+        settings.TESTING = orig_testing
+
+
+def test_sso_only_blocks_user_reset_and_prevents_enumeration_while_owner_works(sso_test_env):
+    """
+    In SSO-only mode (SSO_ENABLED=True, SSO_PASSWORD_LOGIN_FOR_USERS=False):
+    1. /api/auth/forgot-password returns identical generic response for standard user and unknown email,
+       and sends NO reset email to the standard user.
+    2. /api/admin/users/{id}/reset-link rejects non-owner users cleanly.
+    3. Pre-existing tokens for non-owner users are rejected on /invite/verify & /reset-password with the SAME
+       generic error as nonexistent tokens (no user enumeration).
+    4. Owner break-glass reset & login continue working cleanly.
+    """
+    from backend.models.user import EmailOutbox
+    from backend.services.auth_service import create_user_token
+
+    client = TestClient(app)
+    db = sso_test_env["db"]
+    owner = sso_test_env["owner"]
+
+    orig_sso = settings.SSO_ENABLED
+    orig_pw_users = settings.SSO_PASSWORD_LOGIN_FOR_USERS
+    orig_app_base = settings.APP_BASE_URL
+    orig_testing = settings.TESTING
+    try:
+        settings.SSO_ENABLED = True
+        settings.SSO_PASSWORD_LOGIN_FOR_USERS = False
+        settings.APP_BASE_URL = "https://portal.example.com/renewals"
+        settings.TESTING = True
+
+        std_email = "luay.arabi@mobileum.com"
+        kam = db.query(User).filter(User.email == std_email).first()
+        # Mint an unused reset token beforehand to ensure SSO-only blocks even pre-existing tokens
+        raw_kam_tok, _ = create_user_token(db, kam, token_type="reset")
+
+        before_kam_resets = (
+            db.query(EmailOutbox)
+            .filter(EmailOutbox.recipient_email == std_email, EmailOutbox.template_type == "reset")
+            .count()
+        )
+        r_unknown = client.post("/api/auth/forgot-password", json={"email": "nonexistent.user@mobileum.com"})
+        r_std = client.post("/api/auth/forgot-password", json={"email": std_email})
+        assert r_unknown.status_code == 200
+        assert r_std.status_code == 200
+        assert r_unknown.json() == r_std.json()
+
+        after_kam_resets = (
+            db.query(EmailOutbox)
+            .filter(EmailOutbox.recipient_email == std_email, EmailOutbox.template_type == "reset")
+            .count()
+        )
+        assert after_kam_resets == before_kam_resets
+
+        # Non-owner token verify/reset returns identical generic error as nonexistent token
+        r_verify_bogus = client.get("/api/auth/invite/verify?token=totally_invalid_token_xyz")
+        r_verify_kam = client.get(f"/api/auth/invite/verify?token={raw_kam_tok}")
+        assert r_verify_bogus.status_code == 400
+        assert r_verify_kam.status_code == 400
+        assert r_verify_bogus.json() == r_verify_kam.json()
+
+        r_reset_bogus = client.post(
+            "/api/auth/reset-password",
+            json={"token": "totally_invalid_token_xyz", "password": "NewPassword123!", "confirm_password": "NewPassword123!"},
+        )
+        r_reset_kam = client.post(
+            "/api/auth/reset-password",
+            json={"token": raw_kam_tok, "password": "NewPassword123!", "confirm_password": "NewPassword123!"},
+        )
+        assert r_reset_bogus.status_code == 400
+        assert r_reset_kam.status_code == 400
+        assert r_reset_bogus.json() == r_reset_kam.json()
+
+        # Admin reset-link rejects non-owner user in SSO-only mode
+        admin_tok = sign_session_token(owner)
+        client.cookies.clear()
+        client.cookies.set("auth_token", admin_tok)
+        r_admin_reset_kam = client.post(f"/api/admin/users/{kam.id}/reset-link")
+        assert r_admin_reset_kam.status_code == 400
+
+        # Owner break-glass reset works seamlessly
+        before_owner_resets = (
+            db.query(EmailOutbox)
+            .filter(EmailOutbox.recipient_email == owner.email, EmailOutbox.template_type == "reset")
+            .count()
+        )
+        client.cookies.clear()
+        r_owner_forgot = client.post("/api/auth/forgot-password", json={"email": owner.email})
+        assert r_owner_forgot.status_code == 200
+        assert r_owner_forgot.json() == r_unknown.json()
+
+        after_owner_resets = (
+            db.query(EmailOutbox)
+            .filter(EmailOutbox.recipient_email == owner.email, EmailOutbox.template_type == "reset")
+            .count()
+        )
+        assert after_owner_resets == before_owner_resets + 1
+
+        owner_mail = (
+            db.query(EmailOutbox)
+            .filter(EmailOutbox.recipient_email == owner.email, EmailOutbox.template_type == "reset")
+            .order_by(EmailOutbox.created_at.desc())
+            .first()
+        )
+        assert owner_mail.subject == "Reset your Mobileum Horizon password"
+        assert "https://portal.example.com/renewals/reset-password/" in owner_mail.body_html
+
+        client.cookies.set("auth_token", admin_tok)
+        r_admin_reset_owner = client.post(f"/api/admin/users/{owner.id}/reset-link")
+        assert r_admin_reset_owner.status_code == 200
+        owner_tok = r_admin_reset_owner.json()["token"]
+
+        r_owner_verify = client.get(f"/api/auth/verify-reset-token?token={owner_tok}")
+        assert r_owner_verify.status_code == 200
+        assert r_owner_verify.json()["valid"] is True
+    finally:
+        settings.SSO_ENABLED = orig_sso
+        settings.SSO_PASSWORD_LOGIN_FOR_USERS = orig_pw_users
+        settings.APP_BASE_URL = orig_app_base
+        settings.TESTING = orig_testing
+
+

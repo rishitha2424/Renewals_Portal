@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
-from backend.config import settings
+from backend.config import settings, is_password_login_allowed_for_user
 from backend.database import get_db
 from backend.models.user import User
 from backend.services.auth_service import (
@@ -35,7 +35,7 @@ from backend.services.context import (
     get_user_context,
     require_authenticated,
 )
-from backend.services.mail_service import MailService, template_password_reset
+from backend.services.mail_service import MailService
 
 log = logging.getLogger(__name__)
 
@@ -82,18 +82,8 @@ def login(req: LoginRequest, request: Request, response: Response, db: Session =
                 detail="Local password authentication is disabled. Please sign in with Microsoft SSO.",
             )
         if not settings.SSO_PASSWORD_LOGIN_FOR_USERS:
-            # Only system owner is permitted password break-glass
-            owner_env_email = (getattr(settings, "OWNER_EMAIL", "") or "").strip().lower()
-            is_break_glass = (
-                clean_email == "admin"
-                or clean_email == owner_env_email
-            )
-            # Check if matching user in DB is marked as owner
             candidate = db.query(User).filter(func.lower(User.email) == clean_email).first()
-            if candidate and candidate.is_owner:
-                is_break_glass = True
-
-            if not is_break_glass:
+            if not is_password_login_allowed_for_user(candidate, clean_email):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Password authentication is restricted to administrator break-glass. Please sign in with Microsoft.",
@@ -279,49 +269,53 @@ def change_password(
     return {"status": "password_changed"}
 
 
+_GENERIC_PASSWORD_RESET_RESPONSE = {
+    "status": "request_received",
+    "detail": "If this account is eligible for password login, you will receive password reset instructions.",
+}
+_GENERIC_SSO_LINK_ERROR = "This link is invalid or unavailable."
+
+
 @router.post("/forgot-password")
 def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
-    """Request password reset link. Generic message to prevent user enumeration."""
+    """Request password reset link when password login is allowed for that user. Never enumerates users."""
     client_ip = request.client.host if request.client else "unknown"
     clean_email = req.email.strip().lower()
 
     user = db.query(User).filter(func.lower(User.email) == clean_email).first()
-    if user and user.status != "disabled":
+    if user and user.status != "disabled" and is_password_login_allowed_for_user(user):
         raw_token, _ = create_user_token(db, user, token_type="reset")
-        app_base_url = getattr(settings, "APP_BASE_URL", "http://localhost:5173").rstrip("/")
-        reset_url = f"{app_base_url}/reset-password/{raw_token}"
         try:
-            subj, html, text = template_password_reset(user.name or user.email, reset_url)
-            MailService.queue_email(
-                db=db,
-                recipient_email=user.email,
-                subject=subj,
-                body_html=html,
-                body_text=text,
-                recipient_name=user.name,
-                template_type="reset",
-            )
+            MailService.template_password_reset(db, user, raw_token)
         except Exception as exc:
-            log.warning(f"Could not queue password reset email: {exc}")
+            log.warning("Could not queue password reset email for user_id=%s: %s", user.id, type(exc).__name__)
         log_audit_event(db, "password_reset_requested", user_id=user.id, user_email=user.email, ip_address=client_ip)
     else:
-        log_audit_event(db, "password_reset_requested_unknown", user_email=clean_email, ip_address=client_ip)
+        log_audit_event(
+            db,
+            "password_reset_skipped" if user else "password_reset_requested_unknown",
+            user_id=user.id if user else None,
+            user_email=clean_email,
+            ip_address=client_ip,
+        )
 
-    return {
-        "status": "request_received",
-        "detail": "If this email address exists in our system, you will receive password reset instructions.",
-    }
+    return _GENERIC_PASSWORD_RESET_RESPONSE
 
 
 @router.get("/invite/verify")
 def verify_invite_token(token: str, db: Session = Depends(get_db)):
     """Verify validity of an invite or reset token without consuming it."""
+    sso_only_mode = bool(settings.SSO_ENABLED and not settings.SSO_PASSWORD_LOGIN_FOR_USERS)
     user, _, error_msg = verify_user_token(db, token, token_type="invite")
     if not user:
-        # Check reset type
         user, _, error_msg = verify_user_token(db, token, token_type="reset")
-        if not user:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error_msg or "Invalid or expired link.")
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_GENERIC_SSO_LINK_ERROR if sso_only_mode else (error_msg or "Invalid or expired link."),
+        )
+    if not is_password_login_allowed_for_user(user):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_GENERIC_SSO_LINK_ERROR)
 
     return {
         "valid": True,
@@ -333,20 +327,26 @@ def verify_invite_token(token: str, db: Session = Depends(get_db)):
 
 @router.post("/invite/set-password")
 def set_password_from_invite(req: SetPasswordRequest, response: Response, db: Session = Depends(get_db)):
-    """Activate invited account by setting the initial password."""
+    """Activate invited account by setting the initial password (when password login is allowed for that user)."""
+    sso_only_mode = bool(settings.SSO_ENABLED and not settings.SSO_PASSWORD_LOGIN_FOR_USERS)
+
+    user, token_rec, error_msg = verify_user_token(db, req.token, token_type="invite")
+    if not user:
+        user, token_rec, error_msg = verify_user_token(db, req.token, token_type="reset")
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_GENERIC_SSO_LINK_ERROR if sso_only_mode else (error_msg or "Invalid or expired link."),
+        )
+    if not is_password_login_allowed_for_user(user):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_GENERIC_SSO_LINK_ERROR)
+
     if req.confirm_password is not None and req.password != req.confirm_password:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Passwords do not match.")
 
     valid, err_msg = validate_password_strength(req.password)
     if not valid:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=err_msg)
-
-    user, token_rec, error_msg = verify_user_token(db, req.token, token_type="invite")
-    if not user:
-        # Also allow reset tokens through this endpoint
-        user, token_rec, error_msg = verify_user_token(db, req.token, token_type="reset")
-        if not user:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error_msg or "Invalid or expired link.")
 
     user.password_hash = hash_password(req.password)
     user.status = "active"

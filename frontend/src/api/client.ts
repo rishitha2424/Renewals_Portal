@@ -1037,7 +1037,13 @@ export const resetUserSSOLink = async (userId: string): Promise<{ status: string
 
 export const getUserInviteLink = async (
   userId: string
-): Promise<{ invite_url: string; expires_at: string; expires_in_hours?: number }> => {
+): Promise<{
+  invite_url: string | null
+  invite_link?: string | null
+  sso_only?: boolean
+  expires_at: string | null
+  expires_in_hours?: number | null
+}> => {
   const res = await api.post(`/admin/users/${userId}/invite-link`)
   return res.data
 }

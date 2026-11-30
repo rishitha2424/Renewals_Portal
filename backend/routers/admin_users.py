@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
-from backend.config import settings, mask_identifier
+from backend.config import settings, mask_identifier, is_password_login_allowed_for_user
 from backend.database import get_db
 from backend.models.user import User, UserAlias, OwnerSyncAlert
 from backend.models.opportunity import Opportunity
@@ -22,7 +22,7 @@ from backend.services.context import UserContext, require_admin_context
 from backend.services.auth_service import create_user_token
 from backend.services.audit_service import log_audit_event
 from backend.services.kam_sync_service import KamSyncService, parse_kam_file
-from backend.services.mail_service import MailService, template_invite, template_password_reset
+from backend.services.mail_service import MailService
 
 log = logging.getLogger(__name__)
 
@@ -168,6 +168,7 @@ def create_user(
             detail=f"A user with display name '{clean_name}' already exists for role '{clean_role}'. Please use a unique display name (e.g. '{clean_name} (1)').",
         )
 
+    allow_pw_initial = is_password_login_allowed_for_user(None, clean_email)
     user = User(
         name=clean_name,
         email=clean_email,
@@ -175,36 +176,37 @@ def create_user(
         status="invited",
         owner_name=req.owner_name.strip() if req.owner_name else None,
         mobileum_id=req.mobileum_id.strip() if req.mobileum_id else None,
-        must_change_password=True,
+        must_change_password=allow_pw_initial,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    # Generate one-time invite token
-    raw_token, token_rec = create_user_token(db, user, token_type="invite")
-    app_base_url = getattr(settings, "APP_BASE_URL", "http://localhost:5173").rstrip("/")
-    invite_url = f"{app_base_url}/invite/{raw_token}"
+    # Generate one-time invite token only when password setup is permitted
+    allow_pw = is_password_login_allowed_for_user(user)
+    raw_token = None
+    invite_url = None
+    if allow_pw:
+        raw_token, _ = create_user_token(db, user, token_type="invite")
+        invite_url = f"{settings.effective_app_base_url}/invite/{raw_token}"
     try:
-        subj, html, text = template_invite(user.name or user.email, invite_url)
-        MailService.queue_email(
-            db=db,
-            recipient_email=user.email,
-            subject=subj,
-            body_html=html,
-            body_text=text,
-            recipient_name=user.name,
-            template_type="invite",
-        )
+        MailService.template_invite(db, user, raw_token)
     except Exception as exc:
-        log.warning(f"Could not queue invite email: {exc}")
+        log.warning("Could not queue invite email for user_id=%s: %s", user.id, type(exc).__name__)
 
-    log_audit_event(db, "user_created", user_id=user.id, user_email=user.email, details={"created_by": ctx.email, "role": user.role})
+    log_audit_event(
+        db,
+        "user_created",
+        user_id=user.id,
+        user_email=user.email,
+        details={"created_by": ctx.email, "role": user.role, "sso_only_invite": not allow_pw},
+    )
 
     return {
         "status": "created",
         "user_id": user.id,
         "email": user.email,
+        "sso_only": not allow_pw,
         "invite_url": invite_url,
     }
 
@@ -386,36 +388,39 @@ def generate_invite_link(
     ctx: UserContext = Depends(require_admin_context),
     db: Session = Depends(get_db),
 ):
-    """Generate fresh one-time invite link for manual copying."""
+    """Send/resend invitation email (and generate one-time link only if password setup is enabled)."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    raw_token, token_rec = create_user_token(db, user, token_type="invite")
-    app_base_url = getattr(settings, "APP_BASE_URL", "http://localhost:5173").rstrip("/")
-    invite_url = f"{app_base_url}/invite/{raw_token}"
-    try:
-        subj, html, text = template_invite(user.name or user.email, invite_url)
-        MailService.queue_email(
-            db=db,
-            recipient_email=user.email,
-            subject=subj,
-            body_html=html,
-            body_text=text,
-            recipient_name=user.name,
-            template_type="invite",
-        )
-    except Exception as exc:
-        log.warning(f"Could not queue invite email: {exc}")
+    allow_pw = is_password_login_allowed_for_user(user)
+    raw_token = None
+    token_rec = None
+    invite_url = None
+    if allow_pw:
+        raw_token, token_rec = create_user_token(db, user, token_type="invite")
+        invite_url = f"{settings.effective_app_base_url}/invite/{raw_token}"
 
-    log_audit_event(db, "invite_link_generated", user_id=user.id, user_email=user.email, details={"generated_by": ctx.email})
+    try:
+        MailService.template_invite(db, user, raw_token)
+    except Exception as exc:
+        log.warning("Could not queue invite email for user_id=%s: %s", user.id, type(exc).__name__)
+
+    log_audit_event(
+        db,
+        "invite_sent" if not allow_pw else "invite_link_generated",
+        user_id=user.id,
+        user_email=user.email,
+        details={"generated_by": ctx.email, "sso_only": not allow_pw},
+    )
     return {
         "status": "success",
+        "sso_only": not allow_pw,
         "invite_url": invite_url,
         "invite_link": invite_url,
         "token": raw_token,
-        "expires_in_hours": getattr(settings, "INVITE_TOKEN_EXPIRE_HOURS", 72),
-        "expires_at": token_rec.expires_at.isoformat() if token_rec.expires_at else None,
+        "expires_in_hours": getattr(settings, "INVITE_TOKEN_EXPIRE_HOURS", 72) if allow_pw else None,
+        "expires_at": token_rec.expires_at.isoformat() if token_rec and token_rec.expires_at else None,
     }
 
 
@@ -425,27 +430,23 @@ def generate_reset_link(
     ctx: UserContext = Depends(require_admin_context),
     db: Session = Depends(get_db),
 ):
-    """Generate fresh password reset link for manual copying."""
+    """Generate fresh password reset link for manual copying (when password login is allowed for the user)."""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    raw_token, token_rec = create_user_token(db, user, token_type="reset")
-    app_base_url = getattr(settings, "APP_BASE_URL", "http://localhost:5173").rstrip("/")
-    reset_url = f"{app_base_url}/reset-password/{raw_token}"
-    try:
-        subj, html, text = template_password_reset(user.name or user.email, reset_url)
-        MailService.queue_email(
-            db=db,
-            recipient_email=user.email,
-            subject=subj,
-            body_html=html,
-            body_text=text,
-            recipient_name=user.name,
-            template_type="reset",
+    if not is_password_login_allowed_for_user(user):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password reset links are disabled for standard users while SSO-only mode is active.",
         )
+
+    raw_token, token_rec = create_user_token(db, user, token_type="reset")
+    reset_url = f"{settings.effective_app_base_url}/reset-password/{raw_token}"
+    try:
+        MailService.template_password_reset(db, user, raw_token)
     except Exception as exc:
-        log.warning(f"Could not queue password reset email: {exc}")
+        log.warning("Could not queue password reset email for user_id=%s: %s", user.id, type(exc).__name__)
 
     log_audit_event(db, "reset_link_generated", user_id=user.id, user_email=user.email, details={"generated_by": ctx.email})
     return {
