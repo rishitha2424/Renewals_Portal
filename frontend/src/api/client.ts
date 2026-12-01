@@ -143,6 +143,43 @@ export const getSystemSettings = () =>
 export const updateSystemSetting = (key: string, value: string, description?: string) =>
   api.put('/settings', { key, value, description }).then(r => r.data)
 
+export interface NotSubmittedNotice {
+  enabled: boolean
+  count: number
+  acv_amount: number
+  website_count?: number
+  website_acv?: number
+  custom_text: string
+  formatted_text: string
+  active_text: string | null
+  updated_at?: string | null
+  updated_by?: string | null
+}
+
+export interface NotSubmittedNoticeLogItem {
+  id: string
+  timestamp: string | null
+  actor_email: string
+  action: 'enabled' | 'disabled' | 'updated' | string
+  previous?: { enabled: boolean; count: number; acv_amount: number; custom_text: string } | null
+  current?: { enabled: boolean; count: number; acv_amount: number; custom_text: string } | null
+  formatted_text?: string | null
+}
+
+export const getNotSubmittedNotice = (): Promise<NotSubmittedNotice> =>
+  api.get('/settings/not-submitted-notice').then(r => r.data)
+
+export const updateNotSubmittedNotice = (payload: {
+  enabled: boolean
+  count: number
+  acv_amount: number
+  custom_text?: string
+}): Promise<NotSubmittedNotice> =>
+  api.put('/settings/not-submitted-notice', payload).then(r => r.data)
+
+export const getNotSubmittedNoticeLogs = (limit = 50): Promise<{ logs: NotSubmittedNoticeLogItem[] }> =>
+  api.get('/settings/not-submitted-notice/logs', { params: { limit } }).then(r => r.data)
+
 export const uploadFiles = (form: FormData) =>
   api.post('/snapshots/upload', form, {
     headers: { 'Content-Type': 'multipart/form-data' },

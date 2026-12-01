@@ -31,6 +31,7 @@ import SlippageBreakdown from '@/components/delayed/SlippageBreakdown'
 import DelayedBreakdown from '@/components/delayed/DelayedBreakdown'
 import SectionHeading from '@/components/common/SectionHeading'
 import CardRow from '@/components/common/CardRow'
+import NotSubmittedNote, { useNotSubmittedNotice } from '@/components/common/NotSubmittedNote'
 
 // Region display order (Sections 6 & 7)
 const REGION_ORDER = [
@@ -159,6 +160,7 @@ function DealModal({ title, deals, onSelectOpp, onClose }: {
 // ─────────────────────────────────────────────────────────────────────────────
 export default function Dashboard() {
   const { snapshots = [], activeSnapshotId } = useAppStore()
+  const { data: notSubmittedNotice } = useNotSubmittedNotice()
   const activeSnapshot = snapshots.find((s: any) => s.id === activeSnapshotId)
   const navigate = useNavigate()
 
@@ -566,18 +568,25 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  {/* One-line insight */}
+                  {/* One-line insight (replaced by Admin Not Submitted SFDC notice when enabled) */}
                   <div className="pt-2.5 border-t border-[var(--border)] text-xs sm:text-sm text-[var(--text-secondary)] flex items-center gap-1.5">
-                    <Info className="w-4 h-4 text-[var(--brand-teal)] shrink-0" />
-                    <span className="truncate">
-                      {topBlankReg && (topBlankReg.blank_acv || 0) > 0 ? (
-                        <>
-                          <strong>{topBlankReg.region}</strong> holds largest unsubmitted ACV: <strong>{acvM(topBlankReg.blank_acv)}</strong> ({topBlankReg.blank_count} deals).
-                        </>
-                      ) : (
-                        'All active renewal proposals submitted for review.'
-                      )}
-                    </span>
+                    {notSubmittedNotice?.enabled && notSubmittedNotice?.active_text ? (
+                      <NotSubmittedNote variant="inline" websiteCount={blankCount} websiteAcv={blankAcv} className="w-full" />
+                    ) : (
+                      <>
+                        <Info className="w-4 h-4 text-[var(--brand-teal)] shrink-0" />
+                        <span className="truncate flex-1">
+                          {topBlankReg && (topBlankReg.blank_acv || 0) > 0 ? (
+                            <>
+                              <strong>{topBlankReg.region}</strong> holds largest unsubmitted ACV: <strong>{acvM(topBlankReg.blank_acv)}</strong> ({topBlankReg.blank_count} deals).
+                            </>
+                          ) : (
+                            'All active renewal proposals submitted for review.'
+                          )}
+                        </span>
+                        <NotSubmittedNote showAdminWhenDisabled className="shrink-0" />
+                      </>
+                    )}
                   </div>
                 </div>
               )
@@ -1446,6 +1455,12 @@ export default function Dashboard() {
               </tbody>
             </table>
           </div>
+          <NotSubmittedNote
+            variant="banner"
+            websiteCount={propTotals.blank_count ?? 0}
+            websiteAcv={propTotals.blank_acv ?? 0}
+            className="mt-3"
+          />
         </div>
       </section>
 

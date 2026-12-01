@@ -440,6 +440,27 @@ vi.mock('@/api/client', () => ({
   downloadKamReport: vi.fn(() => Promise.resolve({ filename: 'kam.pptx' })),
   getAdminStatus: vi.fn(() => Promise.resolve({ is_admin: true })),
   getCurrentUser: vi.fn(() => Promise.resolve({ username: 'admin', role: 'admin' })),
+  getNotSubmittedNotice: vi.fn(() => Promise.resolve({
+    enabled: false,
+    count: 0,
+    acv_amount: 0,
+    website_count: 1,
+    website_acv: 1200000,
+    custom_text: '',
+    formatted_text: '* Note: $0 (0 deals) out of $1.20M (1 deal) have already been shared with customers and are pending SFDC upload.',
+    active_text: null,
+  })),
+  updateNotSubmittedNotice: vi.fn(() => Promise.resolve({
+    enabled: true,
+    count: 10,
+    acv_amount: 1500000,
+    website_count: 19,
+    website_acv: 8620000,
+    custom_text: '',
+    formatted_text: '* Note: $1.50M (10 deals) out of $8.62M (19 deals) have already been shared with customers and are pending SFDC upload.',
+    active_text: '* Note: $1.50M (10 deals) out of $8.62M (19 deals) have already been shared with customers and are pending SFDC upload.',
+  })),
+  getNotSubmittedNoticeLogs: vi.fn(() => Promise.resolve({ logs: [] })),
 }))
 
 function renderPage(ui: React.ReactElement, route = '/') {

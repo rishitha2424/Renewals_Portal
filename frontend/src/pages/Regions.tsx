@@ -33,6 +33,7 @@ import OpportunityDrawer from '@/components/overview/OpportunityDrawer'
 import CompactGrid from '@/components/common/CompactGrid'
 import MetricToggle from '@/components/common/MetricToggle'
 import SummaryLine from '@/components/common/SummaryLine'
+import NotSubmittedNote from '@/components/common/NotSubmittedNote'
 import ErrorBoundary from '@/components/common/ErrorBoundary'
 import SectionNav from '@/components/common/SectionNav'
 import ExcludedTypesNote from '@/components/common/ExcludedTypesNote'
@@ -1459,6 +1460,12 @@ function RegionsContent() {
                 )
               })()}
               </div>
+              <NotSubmittedNote
+                variant="banner"
+                websiteCount={summary.totals?.approval?.['Not submitted']?.count ?? 0}
+                websiteAcv={summary.totals?.approval?.['Not submitted']?.acv ?? 0}
+                className="mt-3 shrink-0"
+              />
             </div>
           </div>
 
@@ -1885,6 +1892,12 @@ function RegionsContent() {
             </tfoot>
           </table>
         </div>
+        <NotSubmittedNote
+          variant="banner"
+          websiteCount={summary.totals?.approval?.['Not submitted']?.count ?? 0}
+          websiteAcv={summary.totals?.approval?.['Not submitted']?.acv ?? 0}
+          className="m-4 mt-2"
+        />
       </Card>
 
       {modalOpen && (
