@@ -15,6 +15,7 @@ from backend.services.analytics_service import AnalyticsService, _opps_to_df
 from backend.services.context import ADMIN_CONTEXT
 from backend.services.v2_overview_service import V2OverviewService
 from backend.services.scopes import ScopeService, FilterSpec
+from backend.services.settings_service import SettingsService
 
 NAVY_FILL = PatternFill(start_color="12284C", end_color="12284C", fill_type="solid")
 BAND_FILL = PatternFill(start_color="DDEBF7", end_color="DDEBF7", fill_type="solid")
@@ -72,6 +73,21 @@ def to_float(v) -> float:
         return float(str(v).replace(",", ""))
     except Exception:
         return 0.0
+
+
+def _append_notice_row(ws, ncols: int, note_text: str) -> None:
+    """Append a highlighted notice banner row below an approval summary table."""
+    ws.append([])
+    ws.append([note_text])
+    nr = ws.max_row
+    ws.merge_cells(start_row=nr, start_column=1, end_row=nr, end_column=ncols)
+    for c in range(1, ncols + 1):
+        cell = ws.cell(nr, c)
+        cell.fill = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+        cell.font = Font(name="Calibri", size=11, bold=True, color="92400E")
+        cell.border = THIN_BORDER
+    ws.cell(nr, 1).alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    ws.row_dimensions[nr].height = 24
 
 
 class ExcelExportService:
@@ -168,6 +184,16 @@ class ExcelExportService:
             ADMIN_CONTEXT, snapshot_id=snap.id, mode="as_in_excel",
             scope=approval_scope, include_deleted_lost=include_deleted_lost,
         )
+        blank_row = next(
+            (r for r in aps.get("rows", []) if str(r.get("approval_status", "")).strip().lower() in ("blank", "not submitted")),
+            {},
+        )
+        notice_cfg = SettingsService.get_not_submitted_notice(
+            self.db,
+            website_count=int(blank_row.get("count", 0) or 0),
+            website_acv=float(blank_row.get("acv", 0.0) or 0.0),
+        )
+        not_submitted_note = notice_cfg.get("active_text") if notice_cfg.get("enabled") else None
         comp_data = {}
         if comp_snap:
             comp_scope = target_fp if scope == "renewals" else scope
@@ -472,6 +498,8 @@ class ExcelExportService:
         ws2.cell(gt_row, 4).number_format = "0.0%"
         ws2.cell(gt_row, 5).number_format = "0.0%"
         autofit_columns(ws2)
+        if not_submitted_note:
+            _append_notice_row(ws2, 5, not_submitted_note)
 
         # -------------------------------------------------------------
         # Sheet 3: Approval Status BU Summary
@@ -522,6 +550,8 @@ class ExcelExportService:
             if c > 1:
                 ws3.cell(rn, c).number_format = "#,##0"
         autofit_columns(ws3)
+        if not_submitted_note:
+            _append_notice_row(ws3, 7, not_submitted_note)
 
         # -------------------------------------------------------------
         # Sheet 4: Forecast Category Summary

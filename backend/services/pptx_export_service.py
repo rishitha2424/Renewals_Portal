@@ -12,6 +12,7 @@ import pandas as pd
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.chart.data import CategoryChartData
+from pptx.util import Inches, Pt
 from sqlalchemy.orm import Session
 
 from backend.config import settings
@@ -19,6 +20,7 @@ from backend.models.snapshot import UploadSnapshot
 from backend.services.analytics_service import AnalyticsService, _opps_to_df
 from backend.services.context import ADMIN_CONTEXT
 from backend.services.scopes import ScopeService, FilterSpec
+from backend.services.settings_service import SettingsService
 from backend.services.v2_overview_service import V2OverviewService
 
 GREEN = RGBColor(0x92, 0xD0, 0x6E)
@@ -149,6 +151,32 @@ def adjust_table_rows(tbl, target_row_count: int):
             tbl._tbl.remove(tbl.rows[remove_idx]._tr)
 
 
+def _add_slide_notice(slide, prs, text: str) -> None:
+    """Add a compact, noticeable footer banner on PPTX approval slides."""
+    if not text:
+        return
+    margin_x = Inches(0.5)
+    box_h = Inches(0.32)
+    top = prs.slide_height - Inches(0.42)
+    width = prs.slide_width - Inches(1.0)
+    tb = slide.shapes.add_textbox(margin_x, top, width, box_h)
+    tb.fill.solid()
+    tb.fill.fore_color.rgb = RGBColor(0xFE, 0xF3, 0xC7)
+    tb.line.color.rgb = RGBColor(0xF5, 0x9E, 0x0B)
+    tf = tb.text_frame
+    tf.word_wrap = True
+    tf.margin_left = Inches(0.1)
+    tf.margin_right = Inches(0.1)
+    tf.margin_top = Inches(0.03)
+    tf.margin_bottom = Inches(0.03)
+    p = tf.paragraphs[0]
+    run = p.add_run()
+    run.text = text
+    run.font.size = Pt(10)
+    run.font.bold = True
+    run.font.color.rgb = RGBColor(0x92, 0x40, 0x0E)
+
+
 _REF_ORDER_CACHE: dict[tuple[str, int], tuple[dict[str, int], dict[str, int]]] = {}
 
 
@@ -256,6 +284,16 @@ class PptxExportService:
             ADMIN_CONTEXT, snapshot_id=snap.id, mode="as_in_excel",
             scope=approval_scope, include_deleted_lost=include_deleted_lost,
         )
+        blank_row = next(
+            (r for r in aps.get("rows", []) if str(r.get("approval_status", "")).strip().lower() in ("blank", "not submitted")),
+            {},
+        )
+        notice_cfg = SettingsService.get_not_submitted_notice(
+            self.db,
+            website_count=int(blank_row.get("count", 0) or 0),
+            website_acv=float(blank_row.get("acv", 0.0) or 0.0),
+        )
+        not_submitted_note = notice_cfg.get("active_text") if notice_cfg.get("enabled") else None
 
         comp_data = {}
         if comp_snap:
@@ -585,6 +623,8 @@ class PptxExportService:
                             ps[3].runs[0].text = f"Newly rejected:  {new_rej}"
                             for r in ps[3].runs[1:]:
                                 r.text = ""
+                if not_submitted_note:
+                    _add_slide_notice(s, prs, not_submitted_note)
 
             # ---------------------------------------------------------
             # Slide 4: Forecast Category: Today vs Yesterday
@@ -791,6 +831,8 @@ class PptxExportService:
                     ]
                     for j, v in enumerate(tot_vals):
                         setc(tb.cell(last_r, j), str(v))
+                if not_submitted_note:
+                    _add_slide_notice(s, prs, not_submitted_note)
 
             # ---------------------------------------------------------
             # Slide 16..24: Top 10 by Business Unit – <Region>

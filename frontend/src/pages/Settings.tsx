@@ -1,8 +1,19 @@
 import React, { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ShieldCheck, AlertTriangle, CheckCircle2, Save, Lock, RefreshCw, KeyRound, Info, Monitor, Server, ExternalLink } from 'lucide-react'
+import { ShieldCheck, AlertTriangle, CheckCircle2, Save, Lock, RefreshCw, KeyRound, Info, Monitor, Server, ExternalLink, History } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
-import { getAdminStatus, getSystemSettings, updateSystemSetting, getSSODiagnostics, testSSOConnection, SSOAdminDiagnostics } from '@/api/client'
+import {
+  getAdminStatus,
+  getSystemSettings,
+  updateSystemSetting,
+  getSSODiagnostics,
+  testSSOConnection,
+  SSOAdminDiagnostics,
+  updateNotSubmittedNotice,
+  getNotSubmittedNoticeLogs,
+} from '@/api/client'
+import { useNotSubmittedNotice, buildNoticePreview } from '@/components/common/NotSubmittedNote'
+import { formatDate } from '@/utils/format'
 import { showToast } from '@/components/ui/Toast'
 import {
   DisplaySizeOption,
@@ -37,6 +48,65 @@ export default function Settings() {
 
   const [testResult, setTestResult] = useState<{ status: string; detail: string; keys_found?: number } | null>(null)
   const [testingSSO, setTestingSSO] = useState(false)
+
+  // 4. Not Submitted SFDC Pending Notice (Admin-only management card)
+  const { data: notSubmittedNotice } = useNotSubmittedNotice()
+  const { data: noticeLogsData } = useQuery({
+    queryKey: ['not-submitted-notice-logs'],
+    queryFn: () => getNotSubmittedNoticeLogs(25),
+    enabled: isAdmin,
+  })
+  const [noticeEnabled, setNoticeEnabled] = useState(false)
+  const [noticeCount, setNoticeCount] = useState('0')
+  const [noticeAcv, setNoticeAcv] = useState('0')
+  const [noticeCustom, setNoticeCustom] = useState('')
+  const [showNoticeLogs, setShowNoticeLogs] = useState(false)
+
+  useEffect(() => {
+    if (notSubmittedNotice) {
+      setNoticeEnabled(Boolean(notSubmittedNotice.enabled))
+      setNoticeCount(String(notSubmittedNotice.count ?? 0))
+      setNoticeAcv(String(notSubmittedNotice.acv_amount ?? 0))
+      setNoticeCustom(notSubmittedNotice.custom_text || '')
+    }
+  }, [notSubmittedNotice])
+
+  const noticeMutation = useMutation({
+    mutationFn: updateNotSubmittedNotice,
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['not-submitted-notice'], updated)
+      queryClient.invalidateQueries({ queryKey: ['not-submitted-notice'] })
+      queryClient.invalidateQueries({ queryKey: ['not-submitted-notice-logs'] })
+      queryClient.invalidateQueries({ queryKey: ['system-settings'] })
+      showToast.success(
+        updated.enabled ? 'Not Submitted Notice Enabled' : 'Not Submitted Notice Disabled',
+        updated.formatted_text,
+      )
+    },
+    onError: (err: any) => {
+      showToast.error('Save Failed', err.response?.data?.detail || 'Could not update notice.')
+    },
+  })
+
+  const noticeCountNum = Math.max(0, parseInt(noticeCount || '0', 10) || 0)
+  const noticeAcvNum = Math.max(0, parseFloat(noticeAcv || '0') || 0)
+  const noticePreview = buildNoticePreview(
+    noticeCountNum,
+    noticeAcvNum,
+    noticeCustom,
+    notSubmittedNotice?.website_count ?? 0,
+    notSubmittedNotice?.website_acv ?? 0,
+  )
+
+  const handleSaveNotice = (e: React.FormEvent) => {
+    e.preventDefault()
+    noticeMutation.mutate({
+      enabled: noticeEnabled,
+      count: noticeCountNum,
+      acv_amount: noticeAcvNum,
+      custom_text: noticeCustom.trim(),
+    })
+  }
 
   const handleTestSSO = async () => {
     setTestingSSO(true)
@@ -381,6 +451,157 @@ export default function Settings() {
         </div>
       )}
 
+      {/* ── NOT SUBMITTED SFDC PENDING NOTICE (Admin-only) ─────────────────────── */}
+      {isAdmin && (
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] shadow-xs overflow-hidden" id="not-submitted-notice-settings">
+          <div className="px-5 py-4 border-b border-[var(--border)] bg-[var(--bg-secondary)]/40 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-500" />
+              <div>
+                <h2 className="text-sm font-bold text-[var(--text-primary)] tracking-tight">
+                  Not Submitted SFDC Pending Notice
+                </h2>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Admin-managed daily notice displayed across Overview, Executive Summary, Regions, Approvals, PPTX, and Excel wherever Not Submitted status appears.
+                </p>
+              </div>
+            </div>
+            <span
+              className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-sm uppercase tracking-wider font-mono ${
+                notSubmittedNotice?.enabled
+                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                  : 'bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20'
+              }`}
+            >
+              {notSubmittedNotice?.enabled ? 'Visible Across Portal & Exports' : 'Hidden (Disabled)'}
+            </span>
+          </div>
+
+          <form onSubmit={handleSaveNotice} className="p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[var(--bg-secondary)]/50 border border-[var(--border)]">
+              <div>
+                <span className="font-bold text-[var(--text-primary)] block">Enable Not Submitted Notice</span>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  When disabled, Overview restores the default regional insight line and banners stay hidden.
+                </span>
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={noticeEnabled}
+                  onChange={(e) => setNoticeEnabled(e.target.checked)}
+                  className="w-4 h-4 accent-amber-500 cursor-pointer"
+                />
+                <span className={`font-bold ${noticeEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--text-muted)]'}`}>
+                  {noticeEnabled ? 'Enabled' : 'Disabled'}
+                </span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-bold text-[var(--text-primary)] mb-1">Actual Not Submitted Count</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={noticeCount}
+                  onChange={(e) => setNoticeCount(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-primary)] font-mono outline-none focus:border-amber-500"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[var(--text-primary)] mb-1">Actual ACV Amount (USD)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={noticeAcv}
+                  onChange={(e) => setNoticeAcv(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-primary)] font-mono outline-none focus:border-amber-500"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[var(--text-primary)] mb-1">
+                  Optional Custom Text <span className="font-normal text-[var(--text-muted)]">({' {deals}, {amount}, {website_deals}, {website_amount} '})</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={400}
+                  value={noticeCustom}
+                  onChange={(e) => setNoticeCustom(e.target.value)}
+                  placeholder="Leave blank for standard sentence"
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-primary)] outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
+                  Preview Line Shown to Viewers
+                </span>
+                <span className="text-xs font-semibold text-amber-900 dark:text-amber-200">{noticePreview}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNoticeLogs((v) => !v)}
+                  className="h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--bg-card)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>{showNoticeLogs ? 'Hide Logs' : `Change Logs (${noticeLogsData?.logs?.length ?? 0})`}</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={noticeMutation.isPending}
+                  className="h-9 px-4 rounded-md bg-[#12284C] hover:bg-[#1a386b] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-xs"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{noticeMutation.isPending ? 'Saving...' : 'Save Notice'}</span>
+                </button>
+              </div>
+            </div>
+
+            {showNoticeLogs && (
+              <div className="border-t border-[var(--border)] pt-3">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                  Audit Change History
+                </h3>
+                {(noticeLogsData?.logs || []).length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)]">No notice updates logged yet.</p>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+                    {noticeLogsData!.logs.map((entry) => (
+                      <div key={entry.id} className="p-2.5 text-[11px] bg-[var(--bg-secondary)]/30 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[var(--text-primary)] uppercase text-[10px]">
+                            {entry.action}
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                            {entry.timestamp ? formatDate(entry.timestamp) : ''} · {entry.actor_email}
+                          </span>
+                        </div>
+                        {entry.previous && entry.current && (
+                          <div className="text-[var(--text-muted)] font-mono">
+                            Before: {entry.previous.enabled ? 'ON' : 'OFF'}, {entry.previous.count} deals, ${Number(entry.previous.acv_amount || 0).toLocaleString()} → After: {entry.current.enabled ? 'ON' : 'OFF'}, {entry.current.count} deals, ${Number(entry.current.acv_amount || 0).toLocaleString()}
+                          </div>
+                        )}
+                        {entry.formatted_text && (
+                          <div className="text-[var(--text-secondary)] font-medium">{entry.formatted_text}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </form>
+        </div>
+      )}
+
       {/* ── DISPLAY & SCALING SETTINGS (Available to all users) ── */}
       <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] shadow-xs overflow-hidden" id="display-settings">
         <div className="px-5 py-4 border-b border-[var(--border)] bg-[var(--bg-secondary)]/40 flex items-center justify-between">
@@ -450,7 +671,9 @@ export default function Settings() {
           ) : !systemSettings?.settings ? (
             <div className="py-6 text-center text-xs text-[var(--text-muted)]">No settings found.</div>
           ) : (
-            Object.entries(systemSettings.settings).map(([key, setting]: [string, any]) => {
+            Object.entries(systemSettings.settings)
+              .filter(([key]) => key !== 'not_submitted_notice')
+              .map(([key, setting]: [string, any]) => {
               const currentVal = editValues[key] !== undefined ? editValues[key] : (typeof setting.value === 'object' ? JSON.stringify(setting.value) : String(setting.value ?? ''))
               const isDirty = editValues[key] !== undefined && editValues[key] !== (typeof setting.value === 'object' ? JSON.stringify(setting.value) : String(setting.value ?? ''))
 

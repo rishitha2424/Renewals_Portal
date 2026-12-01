@@ -25,6 +25,7 @@ import {
 } from '@/utils/format'
 import SectionNav from '@/components/common/SectionNav'
 import ExcludedTypesNote from '@/components/common/ExcludedTypesNote'
+import NotSubmittedNote from '@/components/common/NotSubmittedNote'
 
 export default function ExecutiveView() {
   const { activeSnapshotId, setActiveSnapshotId, compareSnapshotId, snapshots: storeSnapshots } = useAppStore()
@@ -765,6 +766,13 @@ export default function ExecutiveView() {
               </tfoot>
             </table>
           </div>
+          <NotSubmittedNote
+            variant="banner"
+            printStyle
+            websiteCount={approvalMap['Not submitted']?.count ?? 0}
+            websiteAcv={approvalMap['Not submitted']?.acv ?? 0}
+            className="border-0 border-t border-amber-300 rounded-none px-4 py-2"
+          />
         </div>
       </section>
 

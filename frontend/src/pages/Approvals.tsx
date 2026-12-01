@@ -22,6 +22,7 @@ import CardRow from '@/components/common/CardRow'
 import InsightCard from '@/components/common/InsightCard'
 import ChartCard from '@/components/common/ChartCard'
 import ScrollList from '@/components/common/ScrollList'
+import NotSubmittedNote from '@/components/common/NotSubmittedNote'
 import { getApprovalsInsights } from '@/insights/generators'
 
 function formatDelta(val: number, isCount: boolean) {
@@ -32,7 +33,7 @@ function formatDelta(val: number, isCount: boolean) {
   return <span className={color}>{text}</span>
 }
 
-function StatChip({ label, data, icon: Icon, metricMode, compareDate, compareSetting, tooltip, pctOfPeriod, tone }: any) {
+function StatChip({ label, data, icon: Icon, metricMode, compareDate, compareSetting, tooltip, pctOfPeriod, tone, footer }: any) {
   const isCount = metricMode === 'Count'
   const isBoth = metricMode === 'Both'
   const isAmount = metricMode === 'Amount'
@@ -47,6 +48,8 @@ function StatChip({ label, data, icon: Icon, metricMode, compareDate, compareSet
       deltaYesterday={data.delta_yesterday}
       deltaLastWeek={data.delta_lastweek}
       subtitle={pctOfPeriod != null ? `${pctOfPeriod.toFixed(1)}% of period ACV` : undefined}
+      footer={footer}
+      className="h-full"
     />
   )
 }
@@ -270,7 +273,7 @@ export default function Approvals() {
               pctOfPeriod={total.acv ? (getStatus('Pending Approval').acv / total.acv) * 100 : 0}
             />
           </div>
-          <div className="cursor-pointer" onClick={() => handleCellClick({ approval_status: 'Blank' }, 'Not Submitted Deals')}>
+          <div className="cursor-pointer h-full" onClick={() => handleCellClick({ approval_status: 'Blank' }, 'Not Submitted Deals')}>
             <StatChip
               tone="not_submitted"
               label="Not submitted"
@@ -280,6 +283,14 @@ export default function Approvals() {
               compareSetting={movementsMode}
               tooltip={DEFINITIONS.approvals_not_submitted}
               pctOfPeriod={total.acv ? (getStatus('Blank').acv / total.acv) * 100 : 0}
+              footer={
+                <NotSubmittedNote
+                  variant="tile"
+                  showAdminWhenDisabled={true}
+                  websiteCount={getStatus('Blank').count}
+                  websiteAcv={getStatus('Blank').acv}
+                />
+              }
             />
           </div>
           <div className="cursor-pointer" onClick={() => handleCellClick({}, 'All Deals')}>
@@ -373,6 +384,12 @@ export default function Approvals() {
                     )
                   })}
                 </div>
+                <NotSubmittedNote
+                  variant="banner"
+                  websiteCount={getStatus('Blank').count}
+                  websiteAcv={getStatus('Blank').acv}
+                  className="mt-2.5 shrink-0"
+                />
               </div>
             </div>
           </Card>
@@ -436,6 +453,12 @@ export default function Approvals() {
                   </span>
                 </div>
               </div>
+              <NotSubmittedNote
+                variant="banner"
+                websiteCount={getStatus('Blank').count}
+                websiteAcv={getStatus('Blank').acv}
+                className="mt-3 shrink-0"
+              />
             </div>
           </Card>
 
@@ -686,6 +709,12 @@ export default function Approvals() {
                     })()}
                   </table>
                 </div>
+                <NotSubmittedNote
+                  variant="banner"
+                  websiteCount={getStatus('Blank').count}
+                  websiteAcv={getStatus('Blank').acv}
+                  className="mt-3 shrink-0"
+                />
               </div>
             </Card>
 
@@ -1227,6 +1256,12 @@ export default function Approvals() {
                       </table>
                     </ScrollList>
                   </div>
+                  <NotSubmittedNote
+                    variant="banner"
+                    websiteCount={getStatus('Blank').count}
+                    websiteAcv={getStatus('Blank').acv}
+                    className="mt-3 shrink-0"
+                  />
                 </div>
               </Card>
 
