@@ -248,6 +248,22 @@ def require_management_or_admin(ctx: UserContext = Depends(get_user_context)) ->
     return ctx
 
 
+def require_portal_access(ctx: UserContext = Depends(get_user_context)) -> UserContext:
+    """Enforce authenticated portal role (admin, management, or kam; never guest/viewer)."""
+    if ctx.role == "viewer" and ctx.user_id == "guest":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Please log in.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not (ctx.is_admin or ctx.is_management or ctx.is_kam):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access forbidden: Portal role required.",
+        )
+    return ctx
+
+
 # Default admin context for CLI scripts or tests
 ADMIN_CONTEXT = UserContext(
     user_id="admin",

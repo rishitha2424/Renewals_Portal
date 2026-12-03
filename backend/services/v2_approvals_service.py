@@ -683,13 +683,23 @@ class V2ApprovalsService:
         max_acv: Optional[float] = None,
         deal_ids: Optional[list[str]] = None,
         kind: Optional[str] = None,
+        compare: Optional[str] = None,
+        movement_group: Optional[str] = None,
     ) -> dict:
         eff_as_of = as_of or (filter_spec.as_of if filter_spec else None)
+        eff_compare = compare or (filter_spec.compare if filter_spec else None)
         snap = self._get_snapshot(ctx, eff_as_of)
         if not snap:
             return {"count": 0, "acv": 0.0, "filters_applied": {}, "deals": []}
+
+        eff_target_date = snap.snapshot_date
+        if eff_as_of:
+            try:
+                eff_target_date = date.fromisoformat(eff_as_of)
+            except ValueError:
+                pass
             
-        df, res = self._get_opps_df(snap, filter_spec=filter_spec, exclude_deleted_lost=exclude_deleted_lost, target_date=snap.snapshot_date)
+        df, res = self._get_opps_df(snap, filter_spec=filter_spec, exclude_deleted_lost=exclude_deleted_lost, target_date=eff_target_date)
 
         if kind == "other_types" or status == "other_types":
             deals = []
@@ -728,36 +738,107 @@ class V2ApprovalsService:
                 "deals": deals
             }
 
-        if df.empty:
+        if deal_ids and "__NONE__" in deal_ids:
             return {"count": 0, "acv": 0.0, "filters_applied": res.filters_applied if res else {}, "deals": []}
-            
+
+        full_df = df.copy()
         filters_applied = dict(res.filters_applied) if res else {}
-        if status:
-            if status in ("not_approved", "unapproved", "Not Approved"):
-                df = df[df["approval_status"] != "Approved"]
-            elif status in ("Other", "Other / not classified", "other"):
-                df = df[~df["approval_status"].isin(["Approved", "Pending Approval", "Blank"])]
-            else:
-                df = df[df["approval_status"] == status]
-            filters_applied["status"] = status
-        if category:
-            df = df[df["forecast_category"] == category]
-            filters_applied["category"] = category
-        if region:
-            df = df[df["sub_region"] == region]
-            filters_applied["region"] = region
-        if business_unit:
-            df = df[df["business_unit_primary"] == business_unit]
-            filters_applied["business_unit"] = business_unit
-        if min_acv is not None:
-            df = df[df["forecast_acv_amount"] >= min_acv]
-            filters_applied["min_acv"] = min_acv
-        if max_acv is not None:
-            df = df[df["forecast_acv_amount"] < max_acv]
-            filters_applied["max_acv"] = max_acv
-        if deal_ids:
-            df = df[df["opportunity_id_18"].isin(deal_ids)]
-            filters_applied["deal_ids"] = len(deal_ids)
+
+        def _apply_slice_filters(target_df: pd.DataFrame) -> pd.DataFrame:
+            if target_df.empty:
+                return target_df
+            out = target_df
+            if status:
+                if status in ("not_approved", "unapproved", "Not Approved"):
+                    out = out[out["approval_status"] != "Approved"]
+                elif status in ("Other", "Other / not classified", "other"):
+                    out = out[~out["approval_status"].isin(["Approved", "Pending Approval", "Blank"])]
+                else:
+                    norm_st = _norm_approval(status)
+                    out = out[out["approval_status"] == norm_st]
+            if category:
+                out = out[out["forecast_category"] == category]
+            if region:
+                out = out[out["sub_region"] == region]
+            if business_unit:
+                out = out[out["business_unit_primary"] == business_unit]
+            if min_acv is not None:
+                out = out[out["forecast_acv_amount"] >= min_acv]
+            if max_acv is not None:
+                out = out[out["forecast_acv_amount"] < max_acv]
+            if deal_ids:
+                out = out[out["opportunity_id_18"].isin(deal_ids)]
+            return out
+
+        df = _apply_slice_filters(df)
+        if status: filters_applied["status"] = status
+        if category: filters_applied["category"] = category
+        if region: filters_applied["region"] = region
+        if business_unit: filters_applied["business_unit"] = business_unit
+        if min_acv is not None: filters_applied["min_acv"] = min_acv
+        if max_acv is not None: filters_applied["max_acv"] = max_acv
+        if deal_ids: filters_applied["deal_ids"] = len(deal_ids)
+
+        if kind in ("delta_yesterday", "delta_lastweek") and not movement_group:
+            from backend.services.diff_helper import build_delta_diff
+            comp_key = "last_week" if kind == "delta_lastweek" else ("yesterday" if kind == "delta_yesterday" else (eff_compare or "yesterday"))
+            prev_snap = self._get_snapshot(ctx, comp_key, base_snap=snap)
+            if not prev_snap:
+                return {"count": 0, "acv": 0.0, "no_baseline": True, "filters_applied": filters_applied, "deals": []}
+            full_prev_df, _ = self._get_opps_df(prev_snap, filter_spec=filter_spec, exclude_deleted_lost=exclude_deleted_lost, target_date=eff_target_date)
+            prev_filtered_df = _apply_slice_filters(full_prev_df)
+            diff_res = build_delta_diff(
+                df,
+                prev_filtered_df,
+                full_curr_rows=full_df,
+                full_prev_rows=full_prev_df,
+                slice_label=status or category or "Approvals",
+            )
+            return {
+                "count": diff_res["count"],
+                "acv": diff_res["acv"],
+                "filters_applied": filters_applied,
+                "delta_groups": diff_res["delta_groups"],
+                "deals": diff_res["deals"],
+            }
+
+        if df.empty:
+            return {"count": 0, "acv": 0.0, "filters_applied": filters_applied, "deals": []}
+
+        prev_info_map: dict[str, dict] = {}
+        is_movement_mode = (kind == "approval_movement") or bool(movement_group)
+        if is_movement_mode or (kind in ("delta_yesterday", "delta_lastweek")):
+            comp_key = eff_compare or ("last_week" if kind == "delta_lastweek" else "yesterday")
+            prev_snap = self._get_snapshot(ctx, comp_key, base_snap=snap)
+            prev_df, _ = (
+                self._get_opps_df(prev_snap, filter_spec=filter_spec, exclude_deleted_lost=exclude_deleted_lost, target_date=eff_target_date)
+                if prev_snap else (pd.DataFrame(), None)
+            )
+            if not prev_df.empty:
+                for _, pr in prev_df.iterrows():
+                    prev_info_map[str(pr["opportunity_id_18"])] = {
+                        "approval_status": pr["approval_status"],
+                        "forecast_category": pr["forecast_category"],
+                        "forecast_acv_amount": float(pr["forecast_acv_amount"] or 0.0),
+                    }
+            if is_movement_mode and movement_group and not df.empty:
+                # Filter dynamically when movement_group is specified without explicit deal_ids
+                keep_ids = []
+                for _, cr in df.iterrows():
+                    oid = str(cr["opportunity_id_18"])
+                    curr_st = str(cr["approval_status"])
+                    prev_st = prev_info_map.get(oid, {}).get("approval_status")
+                    if prev_st == curr_st:
+                        continue
+                    if movement_group == "newly_approved" and curr_st != "Approved":
+                        continue
+                    if movement_group == "newly_pending" and curr_st != "Pending Approval":
+                        continue
+                    if movement_group == "other" and curr_st in ("Approved", "Pending Approval"):
+                        continue
+                    keep_ids.append(oid)
+                df = df[df["opportunity_id_18"].isin(keep_ids)]
+                filters_applied["movement_group"] = movement_group
             
         count = len(df)
         acv = round(_sum(df, "forecast_acv_amount"), 2)
@@ -771,15 +852,20 @@ class V2ApprovalsService:
             if pd.notna(c_date) and snap:
                 c_dt = c_date.date() if hasattr(c_date, "date") else pd.to_datetime(c_date).date()
                 days_to_close = (c_dt - snap.snapshot_date).days
-            deals.append({
+            oid_str = str(_clean(r["opportunity_id_18"]) or "")
+            curr_acv_val = float(_clean(r["forecast_acv_amount"]) or 0)
+            curr_st_raw = str(_clean(r["approval_status"]) or "Blank")
+            curr_st_disp = "Not submitted" if curr_st_raw == "Blank" else curr_st_raw
+            deal_obj = {
                 "id": _clean(r["id"]),
                 "opportunity_id_18": _clean(r["opportunity_id_18"]),
                 "opportunity_name": _clean(r["opportunity_name"]),
                 "account_name": _clean(r["account_name"]),
                 "forecast_category": _clean(r["forecast_category"]),
-                "forecast_acv_amount": float(_clean(r["forecast_acv_amount"]) or 0),
-                "acv": float(_clean(r["forecast_acv_amount"]) or 0),
-                "approval_status": _clean(r["approval_status"]),
+                "forecast_acv_amount": curr_acv_val,
+                "acv": curr_acv_val,
+                "approval_status": curr_st_disp,
+                "approval_status_key": curr_st_raw,
                 "reason_for_approval": _clean(r["reason_for_approval"]),
                 "sub_region": _clean(r["sub_region"]),
                 "business_unit_primary": _clean(r["business_unit_primary"]),
@@ -789,7 +875,23 @@ class V2ApprovalsService:
                 "stage_number": _clean(r.get("stage_number") or r.get("stage")),
                 "close_date": c_date.strftime("%Y-%m-%d") if pd.notna(c_date) and hasattr(c_date, "strftime") else (str(c_date)[:10] if pd.notna(c_date) else None),
                 "days_to_close": days_to_close
-            })
+            }
+            if is_movement_mode:
+                p_info = prev_info_map.get(oid_str)
+                if p_info is None:
+                    prev_disp = "Newly in this period"
+                    deal_obj["change_type"] = "Added"
+                    deal_obj["delta_acv_change"] = round(curr_acv_val, 2)
+                else:
+                    p_st = str(p_info["approval_status"] or "Blank")
+                    prev_disp = "Not submitted" if p_st == "Blank" else p_st
+                    deal_obj["change_type"] = "Status changed"
+                    deal_obj["delta_acv_change"] = round(curr_acv_val - float(p_info["forecast_acv_amount"] or 0.0), 2)
+                deal_obj["from_status"] = prev_disp
+                deal_obj["to_status"] = curr_st_disp
+                deal_obj["old_value"] = prev_disp
+                deal_obj["new_value"] = curr_st_disp
+            deals.append(deal_obj)
             
         return {
             "count": count,

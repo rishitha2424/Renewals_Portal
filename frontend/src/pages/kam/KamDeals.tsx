@@ -314,7 +314,7 @@ export default function KamDeals() {
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span
-                        className="inline-block px-2 py-0.5 rounded-sm text-[10px] font-semibold"
+                        className="inline-block whitespace-nowrap px-2 py-0.5 rounded-sm text-[10px] font-semibold"
                         style={{
                           backgroundColor: `${FORECAST_COLORS[d.forecast_category as keyof typeof FORECAST_COLORS] || '#cbd5e1'}20`,
                           color: FORECAST_COLORS[d.forecast_category as keyof typeof FORECAST_COLORS] || '#64748b'
@@ -324,7 +324,7 @@ export default function KamDeals() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <span className={`inline-block px-2 py-0.5 rounded-sm text-[10px] font-semibold ${
+                      <span className={`inline-block whitespace-nowrap px-2 py-0.5 rounded-sm text-[10px] font-semibold ${
                         d.approval_status === 'Approved'
                           ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                           : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'

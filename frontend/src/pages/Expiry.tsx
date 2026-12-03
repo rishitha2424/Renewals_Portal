@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { AlertTriangle, TrendingUp, BarChart2, ListTodo, Activity } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
+import { useAuthStore } from '@/store/authStore'
 import { getV2ExpirySummary, getV2ExpiryDeals, getV2OverviewMovements, getV2OverviewDeals } from '@/api/client'
 import { formatDate, acvM, formatCurrency } from '@/utils/format'
 import { FORECAST_COLORS } from '@/design/tokens'
@@ -41,10 +42,12 @@ export default function Expiry() {
 
   const activeSnapshot = snapshots.find(s => s.id === activeSnapshotId)
   const compareSnapshot = snapshots.find(s => s.id === compareSnapshotId)
+  const { currentUser } = useAuthStore()
+  const isKam = currentUser?.role === 'kam'
 
   const [modalOpen, setModalOpen] = useState(false)
   const [modalTitle, setModalTitle] = useState('')
-  const [modalParams, setModalParams] = useState<{ quarter: string | null; category: string | null; slippage?: boolean; period_type?: string; kind?: string }>({ quarter: null, category: null, period_type: 'fiscal' })
+  const [modalParams, setModalParams] = useState<{ quarter: string | null; category: string | null; slippage?: boolean; period_type?: string; kind?: string; compare?: string; grid_year?: string }>({ quarter: null, category: null, period_type: 'fiscal' })
   const [drillDeals, setDrillDeals] = useState<any[] | null>(null)
   
   const [heatMode, setHeatMode] = useState<'Value'|'Yesterday'|'LastWeek'>('Value')
@@ -63,14 +66,16 @@ export default function Expiry() {
     enabled: !!activeSnapshotId,
   })
 
-  const { data: dealsData } = useQuery({
-    queryKey: ['v2ExpiryDeals', activeSnapshotId, effectiveAsOf, modalParams.quarter, modalParams.category, modalParams.slippage, modalParams.period_type, includeDeletedLost],
+  const { data: dealsData, isLoading: dealsLoading } = useQuery({
+    queryKey: ['v2ExpiryDeals', activeSnapshotId, effectiveAsOf, modalParams.quarter, modalParams.category, modalParams.slippage, modalParams.period_type, modalParams.kind, modalParams.compare, modalParams.grid_year, includeDeletedLost],
     queryFn: () => getV2ExpiryDeals({
       quarter: modalParams.quarter || undefined,
       category: modalParams.category || undefined,
       slippage: modalParams.slippage,
       period_type: modalParams.period_type || periodMode,
       kind: modalParams.kind,
+      compare: modalParams.compare,
+      grid_year: modalParams.grid_year,
       as_of: effectiveAsOf,
       exclude_deleted_lost: !includeDeletedLost
     }),
@@ -106,6 +111,13 @@ export default function Expiry() {
         if (d.opportunity_name) {
           list.push({ ...d, direction: 'negative' })
         }
+      })
+    })
+    movementsData?.acv_changes?.deals?.forEach((d: any) => {
+      list.push({
+        ...d,
+        direction: (d.delta_acv_change ?? 0) >= 0 ? 'positive' : 'negative',
+        is_acv_change: true,
       })
     })
     return list
@@ -174,9 +186,17 @@ export default function Expiry() {
     return <PageNoSnapshotState />
   }
 
-  const handleCellClick = (quarter: string | null, category: string | null, title: string, isSlippage = false, periodType?: string) => {
+  const handleCellClick = (quarter: string | null, category: string | null, title: string, isSlippage = false, periodType?: string, kind?: string, gridYear?: string) => {
     setDrillDeals(null)
-    setModalParams({ quarter, category, slippage: isSlippage, period_type: periodType || periodMode })
+    setModalParams({
+      quarter,
+      category,
+      slippage: isSlippage,
+      period_type: periodType || periodMode,
+      kind,
+      compare: kind === 'delta_lastweek' ? 'last_week' : kind === 'delta_yesterday' ? 'yesterday' : undefined,
+      grid_year: gridYear,
+    })
     setModalTitle(title)
     setModalOpen(true)
   }
@@ -297,8 +317,10 @@ export default function Expiry() {
         </div>
         <div className="flex-1 md:text-right text-xs text-[var(--text-muted)] italic">
           {periodMode === 'fiscal'
-            ? 'Fiscal period: Deals closing in each fiscal quarter (matches Overview & Executive numbers).'
-            : 'Service end date: Groups deals by when contract service ends; totals will differ from the Overview.'}
+            ? (isKam
+                ? 'Fiscal period groups deals by close date (matching Overview). Switch to "Service end date" to group by contract expiry date — counts may differ.'
+                : 'Fiscal period: Deals closing in each fiscal quarter (matches Overview & Executive numbers).')
+            : 'Service end date: Groups deals by contract service end date; period counts differ from Overview totals (which group by close date).'}
         </div>
       </div>
 
@@ -318,7 +340,7 @@ export default function Expiry() {
 
       {/* 3 Compact Top Tiles: Closure Progress, Next Quarter to Expire, Slippage */}
       <ErrorBoundary compact sectionTitle="Expiry Totals">
-        <div id="expiry-totals" className="grid grid-cols-1 sm:grid-cols-3 gap-4 scroll-mt-24">
+        <div id="expiry-totals" className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch scroll-mt-24">
           <Tile
             tone="closed"
             title={`FY${fy1} Closure Progress`}
@@ -326,6 +348,7 @@ export default function Expiry() {
             count={totalClosedCount}
             subtitle={`${acvM(totalClosed)} of ${acvM(totalAll)} closed (${totalClosedCount} deals)`}
             onClick={() => handleCellClick(null, 'Closed', `FY${fy1} Closed Deals`)}
+            className="h-full"
           />
 
           <Tile
@@ -335,6 +358,7 @@ export default function Expiry() {
             count={nextQuarterToExpire.openCount}
             subtitle={`${nextQuarterToExpire.label} · ${nextQuarterToExpire.openCount} open deals`}
             onClick={() => handleCellClick(nextQuarterToExpire.quarter, null, `${nextQuarterToExpire.label} Open Deals`)}
+            className="h-full"
           />
 
           <Tile
@@ -345,17 +369,22 @@ export default function Expiry() {
             count={sum.slippage?.count ?? 0}
             subtitle={sum.slippage?.rule_caption || `Slipped to 2027 (${sum.slippage?.count || 0} deals)`}
             onClick={() => handleCellClick(null, null, `Slippage to 2027 (${sum.slippage?.count || 0} deals)`, true)}
+            className="h-full"
           />
         </div>
       </ErrorBoundary>
 
-      {/* FY2026 & FY2027 Tables Stacked (Left) + Expiry Profile & Closure Progress (Right) */}
+      {/* Aligned 2-Row Grid: Row 1 (FY1 Expiry + Expiry Profile), Row 2 (FY2 Expiry + Closure Progress) — zero empty gaps */}
       <ErrorBoundary compact sectionTitle="Expiry Grids">
+        {/* Old asymmetric stacked columns commented out:
         <CardRow template="minmax(0, 1.15fr) minmax(0, 1fr)" id="expiry-grids-section">
-          {/* Left Column: Stacked FY Tables fitting inside card cleanly */}
-          <div className="flex flex-col gap-5 h-full min-w-0">
+          <div className="flex flex-col gap-5 h-full min-w-0"> ...grid1... ...grid2... </div>
+          <div className="flex flex-col gap-5 h-full"> ...Expiry Profile... ...Closure Progress... </div>
+        </CardRow> */}
+        <div id="expiry-grids-section" className="space-y-5 scroll-mt-24">
+          <CardRow template="minmax(0, 1.15fr) minmax(0, 1fr)">
             {grid1 && (
-              <div id={`expiry-grid-${fy1}`} className="flex-1 flex flex-col">
+              <div id={`expiry-grid-${fy1}`} className="h-full flex flex-col min-w-0">
                 <CompactGrid
                   title={`FY ${fy1} Expiry (${periodMode === 'fiscal' ? 'Fiscal Period' : 'Service End Date'})`}
                   columns={cols1}
@@ -366,39 +395,20 @@ export default function Expiry() {
                   metricMode={metricMode}
                   heatMode={heatMode}
                   onCellClick={(quarter, cat, title) => handleCellClick(quarter, cat === 'Total' ? null : cat, title)}
+                  onDeltaClick={(quarter, cat, kind, t) => handleCellClick(quarter, cat === 'Total' ? null : cat, t, false, periodMode, kind, fy1)}
                   rowLabelName="Quarter"
                   compareDate={sum.compare_date}
+                  yesterdayDate={sum.yesterday_date}
+                  lastweekDate={sum.lastweek_date}
                   fillHeight={true}
                 />
               </div>
             )}
 
-            {grid2 && (
-              <div id={`expiry-grid-${fy2}`} className="flex-1 flex flex-col">
-                <CompactGrid
-                  title={`FY ${fy2} Expiry (${periodMode === 'fiscal' ? 'Fiscal Period' : 'Service End Date'})`}
-                  columns={cols2}
-                  columnLabels={{ 'Blank': 'Deleted / lost' }}
-                  rows={grid2.rows.map((r: any) => ({ id: r.quarter, label: r.label, cells: r.cells, total: r.total }))}
-                  totals={grid2.totals}
-                  deltas={deltas2}
-                  metricMode={metricMode}
-                  heatMode={heatMode}
-                  onCellClick={(quarter, cat, title) => handleCellClick(quarter, cat === 'Total' ? null : cat, title)}
-                  rowLabelName="Quarter"
-                  compareDate={sum.compare_date}
-                  fillHeight={true}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Right Column: Expiry Profile Stacked Bars + Closure Progress Card */}
-          <div className="flex flex-col gap-5 h-full">
             {/* Expiry Profile Stacked Column Chart */}
-            <Card id="expiry-profile" className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors scroll-mt-24">
-              <div>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <Card id="expiry-profile" className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors scroll-mt-24 h-full min-w-0">
+              <div className="flex-1 flex flex-col justify-between min-h-0">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 shrink-0">
                   <div>
                     <div className="flex items-center gap-2">
                       <h2 className="text-base font-semibold text-[var(--text-primary)]">Expiry Profile</h2>
@@ -412,7 +422,7 @@ export default function Expiry() {
                   </div>
 
                   {/* Fixed Color Legend */}
-                  <div className="flex flex-wrap items-center gap-2 text-[10px] bg-[var(--bg-secondary)] px-2.5 py-1 rounded-lg border border-[var(--border)]">
+                  <div className="flex flex-wrap items-center gap-2.5 text-xs bg-[var(--bg-secondary)] px-3 py-1.5 rounded-lg border border-[var(--border)]">
                     {[
                       { label: 'Closed', color: '#0E7490' },
                       { label: 'Commit', color: '#1D4ED8' },
@@ -420,8 +430,8 @@ export default function Expiry() {
                       { label: 'Pipeline', color: '#D97706' },
                       { label: 'Not yet proposed', color: '#64748B' },
                     ].map((cat) => (
-                      <div key={cat.label} className="flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-xs" style={{ backgroundColor: cat.color }} />
+                      <div key={cat.label} className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: cat.color }} />
                         <span className="font-semibold text-[var(--text-secondary)]">{cat.label}</span>
                       </div>
                     ))}
@@ -433,17 +443,17 @@ export default function Expiry() {
                   const chartData: any[] = sum.profile_chart || []
                   if (!chartData || chartData.length === 0) {
                     return (
-                      <div className="py-8 text-center text-sm text-[var(--text-muted)]">
+                      <div className="py-8 text-center text-sm text-[var(--text-muted)] my-auto">
                         No expiry profile quarters found.
                       </div>
                     )
                   }
 
                   const maxAcv = Math.max(...chartData.map((d: any) => d.total_acv || 0), 1)
-                  const chartHeightPx = 150
+                  const chartHeightPx = 170
 
                   return (
-                    <div className="pt-2 pb-1">
+                    <div className="pt-2 pb-1 my-auto">
                       <div className="flex items-end justify-between gap-2 overflow-x-auto pb-1">
                         {chartData.map((col: any) => {
                           const total = col.total_acv || 0
@@ -474,7 +484,7 @@ export default function Expiry() {
                                 onClick={() => handleCellClick(col.quarter, null, `${col.label} · All Deals`, false, periodMode)}
                                 title={`Click to view all ${col.deal_count} deals in ${col.label}`}
                               >
-                                <div className="text-[11px] font-black font-mono text-[var(--text-primary)]">
+                                <div className="text-xs font-black font-mono text-[var(--text-primary)]">
                                   {total > 0 ? acvM(total) : '$0'}
                                 </div>
                               </div>
@@ -524,10 +534,10 @@ export default function Expiry() {
                               </div>
 
                               <div className="mt-2 text-center w-full pt-1.5 border-t border-[var(--border)] space-y-0.5">
-                                <span className={clsx("font-bold text-[11px]", isCurrent ? "text-indigo-600 dark:text-indigo-400" : "text-[var(--text-primary)]")}>
+                                <span className={clsx("font-bold text-xs", isCurrent ? "text-indigo-600 dark:text-indigo-400" : "text-[var(--text-primary)]")}>
                                   {col.label}
                                 </span>
-                                <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                                <div className="text-[11px] font-mono text-[var(--text-muted)]">
                                   {col.deal_count} deals
                                 </div>
                               </div>
@@ -540,18 +550,42 @@ export default function Expiry() {
                 })()}
               </div>
             </Card>
+          </CardRow>
 
-            {/* Closure Progress Card */}
-            <Card className="p-4 flex flex-col justify-between hover:border-[var(--primary)] transition-colors">
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-3 text-[var(--text-primary)]">
+          <CardRow template={grid2 ? 'minmax(0, 1.15fr) minmax(0, 1fr)' : '1fr'}>
+            {grid2 && (
+              <div id={`expiry-grid-${fy2}`} className="h-full flex flex-col min-w-0">
+                <CompactGrid
+                  title={`FY ${fy2} Expiry (${periodMode === 'fiscal' ? 'Fiscal Period' : 'Service End Date'})`}
+                  columns={cols2}
+                  columnLabels={{ 'Blank': 'Deleted / lost' }}
+                  rows={grid2.rows.map((r: any) => ({ id: r.quarter, label: r.label, cells: r.cells, total: r.total }))}
+                  totals={grid2.totals}
+                  deltas={deltas2}
+                  metricMode={metricMode}
+                  heatMode={heatMode}
+                  onCellClick={(quarter, cat, title) => handleCellClick(quarter, cat === 'Total' ? null : cat, title)}
+                  onDeltaClick={(quarter, cat, kind, t) => handleCellClick(quarter, cat === 'Total' ? null : cat, t, false, periodMode, kind, fy2)}
+                  rowLabelName="Quarter"
+                  compareDate={sum.compare_date}
+                  yesterdayDate={sum.yesterday_date}
+                  lastweekDate={sum.lastweek_date}
+                  fillHeight={true}
+                />
+              </div>
+            )}
+
+            {/* Closure Progress Card (matches FY2 row height cleanly with even spacing) */}
+            <Card className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors h-full min-w-0">
+              <div className="flex-1 flex flex-col min-h-0">
+                <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-[var(--border-subtle)] text-[var(--text-primary)] shrink-0">
                   <div className="flex items-center gap-2">
                     <Activity className="w-5 h-5 text-emerald-500" />
-                    <h3 className="font-bold">Closure Progress (FY{fy1})</h3>
+                    <h3 className="font-bold text-base">Closure Progress (FY{fy1})</h3>
                   </div>
-                  <span className="text-[10px] text-[var(--text-muted)] font-mono">By Quarter</span>
+                  <span className="text-xs text-[var(--text-muted)] font-mono">By Quarter</span>
                 </div>
-                <div className="space-y-2.5">
+                <div className="flex-1 flex flex-col justify-evenly gap-3 py-1">
                   {grid1?.rows?.map((r: any) => {
                     const closed = r.cells['Closed']?.acv || 0
                     const tot = r.total?.acv || 0
@@ -559,11 +593,11 @@ export default function Expiry() {
                     const pct = Math.round((closed / tot) * 100)
                     return (
                       <div key={r.quarter} className="w-full">
-                        <div className="flex justify-between text-[10px] font-semibold text-[var(--text-muted)] mb-1">
+                        <div className="flex justify-between text-xs font-semibold text-[var(--text-muted)] mb-1.5">
                           <span>{r.label}</span>
                           <span className="text-emerald-600 dark:text-emerald-400 font-mono">{pct}% Closed ({acvM(closed)})</span>
                         </div>
-                        <div className="flex w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                        <div className="flex w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                           <div style={{ width: `${pct}%` }} className="h-full bg-emerald-500 transition-all duration-500" />
                           <div style={{ width: `${100 - pct}%` }} className="h-full bg-slate-300 dark:bg-slate-600" />
                         </div>
@@ -572,15 +606,15 @@ export default function Expiry() {
                   })}
                 </div>
               </div>
-              <div className="pt-2.5 mt-3 border-t border-[var(--border)] flex items-center justify-between text-[11px] font-bold text-[var(--text-primary)]">
+              <div className="pt-3 mt-3 border-t border-[var(--border)] flex items-center justify-between text-xs font-bold text-[var(--text-primary)] shrink-0">
                 <span>Portfolio Total</span>
                 <span className="font-mono text-emerald-600 dark:text-emerald-400">
                   {acvM(totalClosed)} / {acvM(totalAll)} ({closurePct}%)
                 </span>
               </div>
             </Card>
-          </div>
-        </CardRow>
+          </CardRow>
+        </div>
       </ErrorBoundary>
 
       {/* Bottom Row: What Changed Today & Largest Open (Equal height, inner ScrollList) */}
@@ -615,12 +649,17 @@ export default function Expiry() {
                     >
                       <div className="flex justify-between font-bold text-[var(--text-primary)] text-xs">
                         <span className="truncate pr-2">{d.opportunity_name}</span>
-                        <span className="font-mono text-emerald-600 dark:text-emerald-400">{acvM(d.acv || d.forecast_acv_amount)}</span>
+                        <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                          {d.is_acv_change
+                            ? `${(d.delta_acv_change ?? 0) >= 0 ? '+' : '-'}${formatCurrency(Math.abs(d.delta_acv_change ?? 0))}`
+                            : acvM(d.acv || d.forecast_acv_amount)}
+                        </span>
                       </div>
                       <div className="text-[10px] text-[var(--text-muted)] mt-1 flex items-center gap-1">
-                        <span>{d.from_category || d.from_status || 'Previous'}</span>
+                        {d.is_acv_change && <span className="px-1 py-0.2 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold mr-1">ACV</span>}
+                        <span>{d.old_value || d.from_category || d.from_status || 'Previous'}</span>
                         <span className={d.direction === 'positive' ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>→</span>
-                        <span className="font-semibold text-[var(--text-primary)]">{d.to_category || d.to_status || 'Current'}</span>
+                        <span className="font-semibold text-[var(--text-primary)]">{d.new_value || d.to_category || d.to_status || 'Current'}</span>
                       </div>
                     </div>
                   ))
@@ -669,12 +708,15 @@ export default function Expiry() {
 
       {modalOpen && (
         <DealListModal
+          key={`${modalTitle}:${JSON.stringify(modalParams)}`}
           title={modalTitle}
-          deals={(drillDeals || dealsData || []).map((d: any) => ({
+          deals={(drillDeals || (Array.isArray(dealsData) ? dealsData : dealsData?.deals) || []).map((d: any) => ({
             ...d,
             owner: d.opportunity_owner || d.owner,
             stage: d.stage_number || d.stage,
           }))}
+          deltaGroups={drillDeals ? undefined : dealsData?.delta_groups}
+          isLoading={drillDeals ? false : dealsLoading}
           onSelectOpp={setSelectedOppId}
           onClose={() => {
             setModalOpen(false)

@@ -148,14 +148,16 @@ def get_filter_options(
             if count > 0 or r != "Other"
         ]
 
-    # 4. Business Units (Atomic pieces and raw combinations)
+    # 4. Business Units (Exact distinct groups so combined groups appear in filters/drawers)
     atomic_bu_counts: Dict[str, int] = {}
     for o in opps:
-        raw_bu = o.business_unit_raw or ""
+        raw_bu = (o.business_unit_raw or "").strip()
         if raw_bu:
-            pieces = set(p.strip() for p in raw_bu.split(";") if p.strip())
-            for p in pieces:
-                atomic_bu_counts[p] = atomic_bu_counts.get(p, 0) + 1
+            # Commented out semicolon splitting which hid combined groups like "Roaming; Security"
+            # pieces = set(p.strip() for p in raw_bu.split(";") if p.strip())
+            # for p in pieces:
+            #     atomic_bu_counts[p] = atomic_bu_counts.get(p, 0) + 1
+            atomic_bu_counts[raw_bu] = atomic_bu_counts.get(raw_bu, 0) + 1
 
     business_units = [
         {"key": bu, "value": bu, "label": bu, "count": count}

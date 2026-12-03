@@ -4,6 +4,7 @@ ExcelExportService — builds a formatted multi-sheet Excel workbook using openp
 from __future__ import annotations
 
 import io
+import re
 from datetime import date
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from backend.models.change_log import ChangeLog
 from backend.services.analytics_service import AnalyticsService, _opps_to_df
-from backend.services.context import ADMIN_CONTEXT
+from backend.services.context import ADMIN_CONTEXT, UserContext
 from backend.services.v2_overview_service import V2OverviewService
 from backend.services.scopes import ScopeService, FilterSpec
 from backend.services.settings_service import SettingsService
@@ -107,20 +108,23 @@ class ExcelExportService:
         business_units: list[str] | None = None,
         forecast_categories: list[str] | None = None,
         approval_statuses: list[str] | None = None,
+        user_context: UserContext | None = None,
     ) -> tuple[io.BytesIO, str]:
+        eff_ctx = user_context or ADMIN_CONTEXT
+        is_kam = bool(getattr(eff_ctx, "is_kam", False))
         # 1. Resolve active snapshot
-        snap = self.analytics_svc._resolve_snapshot(ADMIN_CONTEXT, snapshot_id)
+        snap = self.analytics_svc._resolve_snapshot(eff_ctx, snapshot_id)
         if not snap:
             raise ValueError("No active or specified snapshot found in database.")
 
         # 2. Resolve comparison snapshot (yesterday by default)
         comp_snap = None
         if compare_to:
-            comp_snap = self.analytics_svc.get_snapshot_by_id(ADMIN_CONTEXT, compare_to)
+            comp_snap = self.analytics_svc.get_snapshot_by_id(eff_ctx, compare_to)
             if not comp_snap:
                 try:
                     d = date.fromisoformat(compare_to)
-                    comp_snap = self.analytics_svc.get_snapshot_by_date(ADMIN_CONTEXT, d)
+                    comp_snap = self.analytics_svc.get_snapshot_by_date(eff_ctx, d)
                 except Exception:
                     pass
         if not comp_snap:
@@ -129,7 +133,7 @@ class ExcelExportService:
         wb = openpyxl.Workbook()
         wb.remove(wb.active)  # remove default sheet
 
-        # 3. Resolve unified Scope and FilterSpec
+        # 3. Resolve unified Scope and FilterSpec (enforces KAM ownership when is_kam)
         eff_sales_types = ["Renewals"] if scope == "renewals" else ["all"]
         fs = FilterSpec(
             sales_types=eff_sales_types,
@@ -140,10 +144,15 @@ class ExcelExportService:
             business_units=business_units,
             forecast_categories=forecast_categories,
             approval_statuses=approval_statuses,
+            allowed_owners=list(eff_ctx.all_owner_names) if is_kam else None,
+            user_context=eff_ctx,
         )
         res = ScopeService.resolve(fs, snapshot=snap, as_of_date=snap.snapshot_date, db=self.db)
         target_fp = res.resolved_quarter or ScopeService.quarter_of(snap.snapshot_date)
         data_slice = res.data_slice or ScopeService.quarter_label(target_fp)
+        is_all_periods = is_kam and (fs.period or "").strip().lower() in ("all", "all_open", "all_open_deals", "all_periods", "all open deals", "all periods")
+        is_fy_period = is_kam and bool(re.match(r"^FY\d{4}$", (fs.period or "").strip(), re.IGNORECASE))
+        kam_period_label = "All periods" if is_all_periods else ((fs.period or "").strip().upper() if is_fy_period else target_fp)
         parts = target_fp.split("-")
         q_short = parts[0] if len(parts) > 0 else "Q"
         fy_label = ScopeService.quarter_label(target_fp)
@@ -164,50 +173,64 @@ class ExcelExportService:
         df_scoped = _opps_to_df(opps)
 
         fs_analytics = self.analytics_svc.get_forecast_summary(
-            ADMIN_CONTEXT, snapshot_id=snap.id, compare_to=comp_snap.id if comp_snap else None,
+            eff_ctx, snapshot_id=snap.id, compare_to=comp_snap.id if comp_snap else None,
             scope=scope, include_deleted_lost=include_deleted_lost,
         )
 
         ov_svc = V2OverviewService(self.db)
         ov_summary = ov_svc.get_summary(
-            ADMIN_CONTEXT,
+            eff_ctx,
             as_of=snap.snapshot_date.isoformat(),
             filter_spec=fs,
         )
 
         approval_scope = target_fp if scope == "renewals" else scope
+        kam_fs = fs if is_kam else None
         aps = self.analytics_svc.get_approval_status(
-            ADMIN_CONTEXT, snapshot_id=snap.id, compare_to=comp_snap.id if comp_snap else None,
-            scope=approval_scope, include_deleted_lost=include_deleted_lost,
+            eff_ctx, snapshot_id=snap.id, compare_to=comp_snap.id if comp_snap else None,
+            scope=approval_scope, include_deleted_lost=include_deleted_lost, filter_spec=kam_fs,
         )
         bu_aps = self.analytics_svc.get_approval_by_bu(
-            ADMIN_CONTEXT, snapshot_id=snap.id, mode="as_in_excel",
-            scope=approval_scope, include_deleted_lost=include_deleted_lost,
+            eff_ctx, snapshot_id=snap.id, mode="as_in_excel",
+            scope=approval_scope, include_deleted_lost=include_deleted_lost, filter_spec=kam_fs,
         )
         blank_row = next(
             (r for r in aps.get("rows", []) if str(r.get("approval_status", "")).strip().lower() in ("blank", "not submitted")),
             {},
         )
-        notice_cfg = SettingsService.get_not_submitted_notice(
-            self.db,
-            website_count=int(blank_row.get("count", 0) or 0),
-            website_acv=float(blank_row.get("acv", 0.0) or 0.0),
-        )
-        not_submitted_note = notice_cfg.get("active_text") if notice_cfg.get("enabled") else None
+        if is_kam:
+            not_submitted_note = None
+        else:
+            notice_cfg = SettingsService.get_not_submitted_notice(
+                self.db,
+                website_count=int(blank_row.get("count", 0) or 0),
+                website_acv=float(blank_row.get("acv", 0.0) or 0.0),
+            )
+            not_submitted_note = notice_cfg.get("active_text") if notice_cfg.get("enabled") else None
         comp_data = {}
         if comp_snap:
             comp_scope = target_fp if scope == "renewals" else scope
             comp_data = self.analytics_svc.get_comparison(
-                ADMIN_CONTEXT, comp_snap.snapshot_date, snap.snapshot_date,
-                scope=comp_scope, include_deleted_lost=include_deleted_lost,
+                eff_ctx, comp_snap.snapshot_date, snap.snapshot_date,
+                scope=comp_scope, include_deleted_lost=include_deleted_lost, filter_spec=kam_fs,
             )
 
         # -------------------------------------------------------------
-        # Sheet 1: Expiry <Quarter> Summary
+        # Sheet 1: Expiry <Quarter> Summary (or Close Period Summary for KAM)
         # -------------------------------------------------------------
-        ws1 = wb.create_sheet(title=f"Expiry {q_short} Summary")
+        if is_kam:
+            ws1_title = (
+                "Close Period Summary"
+                if is_all_periods
+                else (f"Close {fs.period.upper()} Summary"[:31] if is_fy_period else f"Close {q_short} Summary")
+            )
+            col1_hdr = "Scope" if is_all_periods else "Close Period"
+        else:
+            ws1_title = f"Expiry {q_short} Summary"
+            col1_hdr = "Service Expiry Period"
+        ws1 = wb.create_sheet(title=ws1_title)
         headers1 = [
-            "Service Expiry Period",
+            col1_hdr,
             "Forecast Category",
             "Today Amount",
             "Today Count",
@@ -225,12 +248,12 @@ class ExcelExportService:
             ov_dy = ov_tot.get("delta_yesterday", {}) or {}
             ov_dlw = ov_tot.get("delta_lastweek", {}) or {}
 
-            cat_keys = ["Commit", "Best Case", "Pipeline", "Blank"]
+            cat_keys = ["Closed", "Commit", "Best Case", "Pipeline", "Blank"] if is_kam else ["Commit", "Best Case", "Pipeline", "Blank"]
 
             r_idx = 2
-            # Parent row (target_fp)
+            # Parent row
             ws1.append([
-                target_fp,
+                kam_period_label if is_kam else target_fp,
                 "",
                 ov_tot.get("acv", 0),
                 int(ov_tot.get("count", 0)),
@@ -327,6 +350,9 @@ class ExcelExportService:
             ws1.cell(r_idx, 6).number_format = "#,##0"
             ws1.cell(r_idx, 7).number_format = "$#,##0.00"
             ws1.cell(r_idx, 8).number_format = "#,##0"
+            if is_kam and not is_all_periods:
+                r_idx += 2
+                ws1.cell(r_idx, 1, f"Period: {data_slice} | To view other periods, change Period in the top bar.")
             autofit_columns(ws1)
         else:
             by_cell = fs_analytics.get("by_cell", {})
@@ -459,6 +485,9 @@ class ExcelExportService:
             ws1.cell(r_idx, 6).number_format = "#,##0"
             ws1.cell(r_idx, 7).number_format = "$#,##0.00"
             ws1.cell(r_idx, 8).number_format = "#,##0"
+            if is_kam and not is_all_periods:
+                r_idx += 2
+                ws1.cell(r_idx, 1, f"Period: {data_slice} | To view other periods, change Period in the top bar.")
             autofit_columns(ws1)
 
         # -------------------------------------------------------------
@@ -517,7 +546,11 @@ class ExcelExportService:
         ws3.append(headers3)
         style_header_row(ws3, len(headers3))
 
-        for r in bu_aps.get("as_in_excel_rows", []):
+        bu_excel_rows = [
+            r for r in bu_aps.get("as_in_excel_rows", [])
+            if not is_kam or int(r.get("total_count", 0) or 0) > 0
+        ]
+        for r in bu_excel_rows:
             ws3.append([
                 r.get("business_unit"),
                 r.get("total_count", 0),
@@ -627,168 +660,185 @@ class ExcelExportService:
         autofit_columns(ws4)
 
         # -------------------------------------------------------------
-        # Sheet 5: Forecast Movement
+        # Sheet 5: Forecast Movement (skip empty sheet for KAM)
         # -------------------------------------------------------------
-        ws5 = wb.create_sheet(title="Forecast Movement")
-        headers5 = ["Movement", "Count", "ACV Total"]
-        ws5.append(headers5)
-        style_header_row(ws5, len(headers5))
+        movements_rows = comp_data.get("movement", [])
+        if not is_kam or len(movements_rows) > 0:
+            ws5 = wb.create_sheet(title="Forecast Movement")
+            headers5 = ["Movement", "Count", "ACV Total"]
+            ws5.append(headers5)
+            style_header_row(ws5, len(headers5))
 
-        for m in comp_data.get("movement", []):
-            from_c = m.get("from") or "(Blank)"
-            to_c = m.get("to") or "(Blank)"
-            ws5.append([f"{from_c} → {to_c}", m.get("count", 0), m.get("acv", 0)])
-            rn = ws5.max_row
-            ws5.cell(rn, 2).number_format = "#,##0"
-            ws5.cell(rn, 3).number_format = "$#,##0.00"
-            for c in range(1, 4):
-                ws5.cell(rn, c).border = THIN_BORDER
-        autofit_columns(ws5)
-
-        # -------------------------------------------------------------
-        # Sheet 6: ACV Changes
-        # -------------------------------------------------------------
-        ws6 = wb.create_sheet(title="ACV Changes")
-        headers6 = [
-            "Opportunity ID 18 Digit",
-            "Opportunity Name",
-            "Old ACV",
-            "New ACV",
-            "ACV Diff",
-            "Change Type",
-        ]
-        ws6.append(headers6)
-        style_header_row(ws6, len(headers6))
-
-        for bm in comp_data.get("biggest_movers", []):
-            ws6.append([
-                bm.get("opportunity_id_18"),
-                bm.get("opportunity_name"),
-                bm.get("old_acv", 0),
-                bm.get("new_acv", 0),
-                bm.get("acv_diff", 0),
-                bm.get("tag"),
-            ])
-            rn = ws6.max_row
-            ws6.cell(rn, 3).number_format = "$#,##0.00"
-            ws6.cell(rn, 4).number_format = "$#,##0.00"
-            ws6.cell(rn, 5).number_format = "$#,##0.00"
-            for c in range(1, 7):
-                ws6.cell(rn, c).border = THIN_BORDER
-            if bm.get("acv_diff", 0) > 0:
-                ws6.cell(rn, 5).fill = GREEN_FILL
-                ws6.cell(rn, 5).font = GREEN_FONT
-            elif bm.get("acv_diff", 0) < 0:
-                ws6.cell(rn, 5).fill = RED_FILL
-                ws6.cell(rn, 5).font = RED_FONT
-        autofit_columns(ws6)
+            for m in movements_rows:
+                from_c = m.get("from") or "(Blank)"
+                to_c = m.get("to") or "(Blank)"
+                ws5.append([f"{from_c} → {to_c}", m.get("count", 0), m.get("acv", 0)])
+                rn = ws5.max_row
+                ws5.cell(rn, 2).number_format = "#,##0"
+                ws5.cell(rn, 3).number_format = "$#,##0.00"
+                for c in range(1, 4):
+                    ws5.cell(rn, c).border = THIN_BORDER
+            autofit_columns(ws5)
 
         # -------------------------------------------------------------
-        # Sheet 7: Top 10 Region Summary
+        # Sheet 6: ACV Changes (skip empty sheet for KAM)
         # -------------------------------------------------------------
-        ws7 = wb.create_sheet(title="Top 10 Region Summary")
-        headers7 = [
-            "Sub-Region",
-            "Rank",
-            "Opportunity ID 18 Digit",
-            "Opportunity Name",
-            "Forecast ACV Amount",
-        ]
-        ws7.append(headers7)
-        style_header_row(ws7, len(headers7))
+        movers_rows = comp_data.get("all_acv_movers") or comp_data.get("biggest_movers", [])
+        if not is_kam or len(movers_rows) > 0:
+            ws6 = wb.create_sheet(title="ACV Changes")
+            headers6 = [
+                "Opportunity ID 18 Digit",
+                "Opportunity Name",
+                "Old ACV",
+                "New ACV",
+                "ACV Diff",
+                "Change Type",
+            ]
+            ws6.append(headers6)
+            style_header_row(ws6, len(headers6))
 
-        regions = sorted(list(set(o.sub_region for o in opps if o.sub_region)))
-        for reg in regions:
-            reg_opps = sorted(
-                [o for o in opps if o.sub_region == reg],
-                key=lambda o: float(o.forecast_acv_amount or 0),
-                reverse=True,
-            )[:10]
-            for rank, o in enumerate(reg_opps, 1):
-                ws7.append([
-                    reg,
-                    rank,
-                    o.opportunity_id_18,
-                    o.opportunity_name,
-                    float(o.forecast_acv_amount or 0),
+            for bm in movers_rows:
+                ws6.append([
+                    bm.get("opportunity_id_18"),
+                    bm.get("opportunity_name"),
+                    bm.get("old_acv", 0),
+                    bm.get("new_acv", 0),
+                    bm.get("acv_diff", 0),
+                    bm.get("tag"),
                 ])
-                rn = ws7.max_row
-                ws7.cell(rn, 2).number_format = "#,##0"
-                ws7.cell(rn, 5).number_format = "$#,##0.00"
-                for c in range(1, 6):
-                    ws7.cell(rn, c).border = THIN_BORDER
-        autofit_columns(ws7)
-
-        # -------------------------------------------------------------
-        # Sheet 8: Top 10 Region BU Summary
-        # -------------------------------------------------------------
-        ws8 = wb.create_sheet(title="Top 10 Region BU Summary")
-        headers8 = [
-            "Sub-Region",
-            "Business Unit",
-            "Rank",
-            "Opportunity ID 18 Digit",
-            "Opportunity Name",
-            "Forecast ACV Amount",
-        ]
-        ws8.append(headers8)
-        style_header_row(ws8, len(headers8))
-
-        for reg in regions:
-            reg_opps = [o for o in opps if o.sub_region == reg]
-            bu_max = {}
-            for o in reg_opps:
-                bu = o.business_unit_raw or "Unknown"
-                val = float(o.forecast_acv_amount or 0)
-                if bu not in bu_max or val > bu_max[bu]:
-                    bu_max[bu] = val
-            leading_bu = max(bu_max.keys(), key=lambda b: bu_max[b]) if bu_max else "None"
-            bu_opps = sorted(
-                [o for o in reg_opps if (o.business_unit_raw or "Unknown") == leading_bu],
-                key=lambda o: float(o.forecast_acv_amount or 0),
-                reverse=True,
-            )[:10]
-            for rank, o in enumerate(bu_opps, 1):
-                ws8.append([
-                    reg,
-                    leading_bu,
-                    rank,
-                    o.opportunity_id_18,
-                    o.opportunity_name,
-                    float(o.forecast_acv_amount or 0),
-                ])
-                rn = ws8.max_row
-                ws8.cell(rn, 3).number_format = "#,##0"
-                ws8.cell(rn, 6).number_format = "$#,##0.00"
+                rn = ws6.max_row
+                ws6.cell(rn, 3).number_format = "$#,##0.00"
+                ws6.cell(rn, 4).number_format = "$#,##0.00"
+                ws6.cell(rn, 5).number_format = "$#,##0.00"
                 for c in range(1, 7):
-                    ws8.cell(rn, c).border = THIN_BORDER
-        autofit_columns(ws8)
+                    ws6.cell(rn, c).border = THIN_BORDER
+                if bm.get("acv_diff", 0) > 0:
+                    ws6.cell(rn, 5).fill = GREEN_FILL
+                    ws6.cell(rn, 5).font = GREEN_FONT
+                elif bm.get("acv_diff", 0) < 0:
+                    ws6.cell(rn, 5).fill = RED_FILL
+                    ws6.cell(rn, 5).font = RED_FONT
+            autofit_columns(ws6)
 
         # -------------------------------------------------------------
-        # Sheet 9: Change Log
+        # Sheet 7: Top 10 Region Summary (skip empty sheet for KAM)
         # -------------------------------------------------------------
-        ws9 = wb.create_sheet(title="Change Log")
-        headers9 = [
-            "Opportunity ID 18 Digit",
-            "Opportunity Name",
-            "Changed Column",
-            "Old Value",
-            "New Value",
-            "Opportunity Status",
-            "Change Type",
-        ]
-        ws9.append(headers9)
-        style_header_row(ws9, len(headers9))
+        regions = sorted(list(set(o.sub_region for o in opps if o.sub_region)))
+        if not is_kam or len(opps) > 0:
+            ws7 = wb.create_sheet(title="Top 10 Region Summary")
+            headers7 = [
+                "Sub-Region",
+                "Rank",
+                "Opportunity ID 18 Digit",
+                "Opportunity Name",
+                "Forecast ACV Amount",
+            ]
+            ws7.append(headers7)
+            style_header_row(ws7, len(headers7))
 
+            listed_ws7 = 0
+            for reg in regions:
+                reg_opps = sorted(
+                    [o for o in opps if o.sub_region == reg],
+                    key=lambda o: float(o.forecast_acv_amount or 0),
+                    reverse=True,
+                )[:10]
+                for rank, o in enumerate(reg_opps, 1):
+                    listed_ws7 += 1
+                    ws7.append([
+                        reg,
+                        rank,
+                        o.opportunity_id_18,
+                        o.opportunity_name,
+                        float(o.forecast_acv_amount or 0),
+                    ])
+                    rn = ws7.max_row
+                    ws7.cell(rn, 2).number_format = "#,##0"
+                    ws7.cell(rn, 5).number_format = "$#,##0.00"
+                    for c in range(1, 6):
+                        ws7.cell(rn, c).border = THIN_BORDER
+            if is_kam and len(opps) > listed_ws7:
+                ws7.cell(ws7.max_row + 2, 1, f"Note: Lists top 10 opportunities by ACV per sub-region ({listed_ws7} shown out of {len(opps)} in scope).")
+            autofit_columns(ws7)
+
+        # -------------------------------------------------------------
+        # Sheet 8: Top 10 Region BU Summary (skip empty sheet for KAM)
+        # -------------------------------------------------------------
+        if not is_kam or len(opps) > 0:
+            ws8 = wb.create_sheet(title="Top 10 Region BU Summary")
+            headers8 = [
+                "Sub-Region",
+                "Business Unit",
+                "Rank",
+                "Opportunity ID 18 Digit",
+                "Opportunity Name",
+                "Forecast ACV Amount",
+            ]
+            ws8.append(headers8)
+            style_header_row(ws8, len(headers8))
+
+            for reg in regions:
+                reg_opps = [o for o in opps if o.sub_region == reg]
+                bu_max = {}
+                for o in reg_opps:
+                    bu = o.business_unit_raw or "Unknown"
+                    val = float(o.forecast_acv_amount or 0)
+                    if bu not in bu_max or val > bu_max[bu]:
+                        bu_max[bu] = val
+                leading_bu = max(bu_max.keys(), key=lambda b: bu_max[b]) if bu_max else "None"
+                bu_opps = sorted(
+                    [o for o in reg_opps if (o.business_unit_raw or "Unknown") == leading_bu],
+                    key=lambda o: float(o.forecast_acv_amount or 0),
+                    reverse=True,
+                )[:10]
+                for rank, o in enumerate(bu_opps, 1):
+                    ws8.append([
+                        reg,
+                        leading_bu,
+                        rank,
+                        o.opportunity_id_18,
+                        o.opportunity_name,
+                        float(o.forecast_acv_amount or 0),
+                    ])
+                    rn = ws8.max_row
+                    ws8.cell(rn, 3).number_format = "#,##0"
+                    ws8.cell(rn, 6).number_format = "$#,##0.00"
+                    for c in range(1, 7):
+                        ws8.cell(rn, c).border = THIN_BORDER
+            if is_kam:
+                ws8.cell(ws8.max_row + 2, 1, "Note: Lists top 10 opportunities by ACV in the leading Business Unit per sub-region.")
+            autofit_columns(ws8)
+
+        # -------------------------------------------------------------
+        # Sheet 9: Change Log (skip empty sheet for KAM)
+        # -------------------------------------------------------------
+        cls = []
         if comp_snap:
-            cls = (
-                self.db.query(ChangeLog)
-                .filter(
-                    ChangeLog.snapshot_from_id == comp_snap.id,
-                    ChangeLog.snapshot_to_id == snap.id,
-                )
-                .all()
+            cl_q = self.db.query(ChangeLog).filter(
+                ChangeLog.snapshot_from_id == comp_snap.id,
+                ChangeLog.snapshot_to_id == snap.id,
             )
+            if is_kam:
+                owned_ids = {o.opportunity_id_18 for o in opps if getattr(o, "opportunity_id_18", None)}
+                comp_opps = analytics_cache.query_scoped_lite(self.db, comp_snap.id, res.conditions)
+                owned_ids.update(o.opportunity_id_18 for o in comp_opps if getattr(o, "opportunity_id_18", None))
+                cls = cl_q.filter(ChangeLog.opportunity_id_18.in_(list(owned_ids))).all() if owned_ids else []
+            else:
+                cls = cl_q.all()
+        if not is_kam or len(cls) > 0:
+            ws9 = wb.create_sheet(title="Change Log")
+            headers9 = [
+                "Opportunity ID 18 Digit",
+                "Opportunity Name",
+                "Changed Column",
+                "Old Value",
+                "New Value",
+                "Opportunity Status",
+                "Change Type",
+            ]
+            ws9.append(headers9)
+            style_header_row(ws9, len(headers9))
+
             for cl in cls:
                 ws9.append([
                     cl.opportunity_id_18,
@@ -802,7 +852,7 @@ class ExcelExportService:
                 rn = ws9.max_row
                 for c in range(1, 8):
                     ws9.cell(rn, c).border = THIN_BORDER
-        autofit_columns(ws9)
+            autofit_columns(ws9)
 
         # -------------------------------------------------------------
         # Sheet 10: All Opportunities
@@ -862,7 +912,7 @@ class ExcelExportService:
             del_svc = V2DelayedService(self.db)
 
             # Slippage sheet
-            slip_res = del_svc.get_deals(as_of=snap.id, kind="slippage")
+            slip_res = del_svc.get_deals(as_of=snap.id, kind="slippage", filter_spec=fs)
             slip_deals = slip_res.get("deals", [])
             if slip_deals:
                 ws_slip = wb.create_sheet(title="Slippage")
@@ -896,10 +946,12 @@ class ExcelExportService:
                     ws_slip.cell(rn, 4).number_format = "$#,##0.00"
                     for c in range(1, 10):
                         ws_slip.cell(rn, c).border = THIN_BORDER
+                if is_kam:
+                    ws_slip.cell(ws_slip.max_row + 2, 1, "Note: Slippage shows open renewals whose service started in prior/current year with close date in next year.")
                 autofit_columns(ws_slip)
 
             # Needs review sheet
-            nr_res = del_svc.get_deals(as_of=snap.id, kind="needs_review")
+            nr_res = del_svc.get_deals(as_of=snap.id, kind="needs_review", filter_spec=fs)
             nr_deals = nr_res.get("deals", [])
             if nr_deals:
                 ws11 = wb.create_sheet(title="Needs review")
@@ -947,10 +999,17 @@ class ExcelExportService:
                     ws11.cell(rn, 5).number_format = "$#,##0.00"
                     for c in range(1, 11):
                         ws11.cell(rn, c).border = THIN_BORDER
+                if is_kam:
+                    ws11.cell(ws11.max_row + 2, 1, "Note: Needs review lists open deals flagged for missing service dates, distant close dates, or negative ACV.")
                 autofit_columns(ws11)
         except Exception as exc:
             import logging
             logging.getLogger(__name__).warning("Could not append Slippage / Needs review sheet: %s", exc)
+
+        if is_kam and not is_all_periods:
+            owner_label = getattr(eff_ctx, "display_name", None) or getattr(eff_ctx, "owner_name", None) or "KAM"
+            for ws_item in wb.worksheets:
+                ws_item.oddFooter.left.text = f"Period: {data_slice} | {owner_label}"
 
         output = io.BytesIO()
         wb.save(output)

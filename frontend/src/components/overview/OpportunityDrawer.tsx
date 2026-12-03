@@ -31,6 +31,8 @@ import {
   ChevronUp,
   Layers,
   Sparkles,
+  Mail,
+  Phone,
 } from 'lucide-react'
 import {
   getOpportunity,
@@ -52,17 +54,23 @@ import {
   updateDealMessage,
   unsendDealMessage,
   getMessageHistory,
+  getOpportunityContacts,
+  createOrUpsertContact,
+  updateContact,
+  deleteContact,
+  CustomerContact,
   DealMessageDetail,
   CommentMessageHistoryItem,
   CustomColumnItem,
   DealAnnotationItem,
 } from '@/api/client'
-import { formatACV, formatDate, formatDateTime } from '@/utils/format'
+import { formatACV, formatDate, formatDateTime, formatMonthsDelayed, formatPct } from '@/utils/format'
 import Badge, { ForecastBadge, ApprovalBadge } from '@/components/ui/Badge'
 import Drawer from '@/components/ui/Drawer'
 import { Skeleton } from '@/components/ui/Skeleton'
 import showToast from '@/components/ui/Toast'
 import { copyToClipboard } from '@/utils/clipboard'
+import { invalidateContactQueries } from '@/utils/contactRefresh'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
 import RecipientPicker from '@/components/common/RecipientPicker'
@@ -103,6 +111,7 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
   // ── Round 18 Auth & Messages ──
   const currentUser = useAuthStore((s) => s.currentUser)
   const isKam = currentUser?.role === 'kam'
+  const isAdmin = currentUser?.role === 'admin'
   const isMgmtOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'management'
 
   const { data: dealMessagesData, refetch: refetchDealMessages } = useQuery({
@@ -146,6 +155,13 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
     setUnsendTarget(null)
     setHistoryModalTarget(null)
     setShowAllSnapshots(false)
+    setContactFormOpen(false)
+    setEditingContact(null)
+    setContactNameInput('')
+    setContactEmailInput('')
+    setContactPhoneInput('')
+    setContactScopeInput('opportunity')
+    setConfirmDeleteContactId(null)
   }, [oppId])
 
   const openHistoryModal = async (kind: 'comment' | 'message', id: string, title: string) => {
@@ -233,6 +249,107 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
     queryFn: () => (oppId ? getOpportunity(oppId, activeSnapshotId ?? undefined) : null),
     enabled: !!oppId,
   })
+
+  // ── Customer Contacts State & Query ──────────────────────────────────────
+  const {
+    data: contactsData,
+    isLoading: contactsLoading,
+    refetch: refetchContacts,
+  } = useQuery({
+    queryKey: ['opportunity-contacts', oppId, activeSnapshotId],
+    queryFn: () => (oppId ? getOpportunityContacts(oppId, activeSnapshotId ?? undefined) : Promise.resolve(null)),
+    enabled: !!oppId,
+  })
+  const [contactFormOpen, setContactFormOpen] = useState(false)
+  const [editingContact, setEditingContact] = useState<CustomerContact | null>(null)
+  const [contactNameInput, setContactNameInput] = useState('')
+  const [contactEmailInput, setContactEmailInput] = useState('')
+  const [contactPhoneInput, setContactPhoneInput] = useState('')
+  const [contactScopeInput, setContactScopeInput] = useState<'opportunity' | 'account'>('opportunity')
+  const [isSavingContact, setIsSavingContact] = useState(false)
+  const [confirmDeleteContactId, setConfirmDeleteContactId] = useState<string | null>(null)
+
+  const openAddContactForm = () => {
+    setEditingContact(null)
+    setContactNameInput('')
+    setContactEmailInput('')
+    setContactPhoneInput('')
+    setContactScopeInput('opportunity')
+    setContactFormOpen(true)
+  }
+
+  const openEditContactForm = (c: CustomerContact) => {
+    setEditingContact(c)
+    setContactNameInput(c.contact_name || '')
+    setContactEmailInput(c.email || '')
+    setContactPhoneInput(c.phone || '')
+    setContactScopeInput(c.scope === 'account' ? 'account' : 'opportunity')
+    setContactFormOpen(true)
+  }
+
+  const handleSaveContact = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!oppId || isSavingContact) return
+    const emailTrimmed = contactEmailInput.trim()
+    if (!emailTrimmed) {
+      showToast.error('Customer email is required')
+      return
+    }
+    setIsSavingContact(true)
+    try {
+      const payload =
+        contactScopeInput === 'account' && (opp?.account_name || editingContact?.account_name)
+          ? {
+              opportunity_id: null,
+              account_name: opp?.account_name || editingContact?.account_name || null,
+              contact_name: contactNameInput.trim(),
+              email: emailTrimmed,
+              phone: contactPhoneInput.trim() || null,
+            }
+          : {
+              opportunity_id: oppId,
+              account_name: opp?.account_name || editingContact?.account_name || null,
+              contact_name: contactNameInput.trim(),
+              email: emailTrimmed,
+              phone: contactPhoneInput.trim() || null,
+            }
+      if (editingContact) {
+        await updateContact(editingContact.id, payload)
+        showToast.success('Customer contact updated')
+      } else {
+        await createOrUpsertContact(payload)
+        showToast.success('Customer contact saved')
+      }
+      setContactFormOpen(false)
+      setEditingContact(null)
+      await refetchContacts()
+      /* Previously only invalidated ['explorer'] which did not prefix-match ['explorer-rows']:
+      queryClient.invalidateQueries({ queryKey: ['customer-contacts'] })
+      queryClient.invalidateQueries({ queryKey: ['explorer'] })
+      */
+      void invalidateContactQueries(queryClient)
+    } catch (err: any) {
+      showToast.error(err?.response?.data?.detail || 'Failed to save customer contact')
+    } finally {
+      setIsSavingContact(false)
+    }
+  }
+
+  const handleDeleteContact = async (contactId: string) => {
+    try {
+      await deleteContact(contactId)
+      setConfirmDeleteContactId(null)
+      showToast.success('Customer contact deleted')
+      await refetchContacts()
+      /* Previously only invalidated ['explorer'] which did not prefix-match ['explorer-rows']:
+      queryClient.invalidateQueries({ queryKey: ['customer-contacts'] })
+      queryClient.invalidateQueries({ queryKey: ['explorer'] })
+      */
+      void invalidateContactQueries(queryClient)
+    } catch (err: any) {
+      showToast.error(err?.response?.data?.detail || 'Failed to delete customer contact')
+    }
+  }
 
   // ── Comments State ────────────────────────────────────────────────────────
   const [comments, setComments] = useState<DealComment[]>([])
@@ -648,6 +765,7 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
       title={opp?.opportunity_name || 'Opportunity Details'}
       subtitle={`ID: ${oppId ?? ''}`}
       size="lg"
+      variant="modal"
       scrollResetKey={oppId || ''}
     >
       {oppLoading ? (
@@ -682,7 +800,8 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
                 <p className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
                   Forecast ACV
                 </p>
-                <p className="font-black text-2xl text-teal-600 dark:text-teal-400 tabular-nums leading-tight">
+                {/* <p className="font-black text-2xl text-teal-600 dark:text-teal-400 tabular-nums leading-tight"> */}
+                <p className="font-black text-xl text-teal-600 dark:text-teal-400 tabular-nums leading-tight">
                   {formatACV(opp.forecast_acv_amount ?? 0)}
                 </p>
                 {opp.opportunity_id_18 && (
@@ -719,12 +838,13 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
               )}
               {opp.probability_pct != null && (
                 <span className="px-2.5 py-0.5 rounded-md font-medium bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-secondary)]">
-                  Prob: {opp.probability_pct}%
+                  Prob: {Number.isInteger(Number(opp.probability_pct)) ? `${opp.probability_pct}%` : formatPct(opp.probability_pct)}
                 </span>
               )}
               {opp.months_delayed != null && opp.months_delayed > 0 && (
+                /* Raw float display commented out: Delayed: {opp.months_delayed} mo */
                 <span className="px-2.5 py-0.5 rounded-md font-semibold bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400">
-                  Delayed: {opp.months_delayed} mo
+                  Delayed: {formatMonthsDelayed(opp.months_delayed)}
                 </span>
               )}
 
@@ -914,7 +1034,7 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
                         Win Probability
                       </span>
                       <span className="font-semibold text-[var(--text-primary)]">
-                        {opp.probability_pct != null ? `${opp.probability_pct}%` : 'N/A'}
+                        {opp.probability_pct != null ? (Number.isInteger(Number(opp.probability_pct)) ? `${opp.probability_pct}%` : formatPct(opp.probability_pct)) : 'N/A'}
                       </span>
                     </div>
 
@@ -922,8 +1042,9 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
                       <span className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block">
                         Months Delayed
                       </span>
+                      {/* Raw float display commented out: {opp.months_delayed != null && opp.months_delayed > 0 ? `${opp.months_delayed} mo` : '0 mo (On schedule)'} */}
                       <span className={clsx('font-semibold', opp.months_delayed && opp.months_delayed > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]')}>
-                        {opp.months_delayed != null && opp.months_delayed > 0 ? `${opp.months_delayed} mo` : '0 mo (On schedule)'}
+                        {opp.months_delayed != null && opp.months_delayed > 0 ? formatMonthsDelayed(opp.months_delayed) : 'On schedule'}
                       </span>
                     </div>
 
@@ -1079,6 +1200,215 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
                       </div>
                     )}
                   </div>
+                </div>
+
+                {/* Section 3b: Customer contact */}
+                <div data-testid="customer-contact-section">
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      Customer contact
+                      {contactsData?.winning_scope && (
+                        <span className="ml-1 px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)] text-[9px] font-semibold uppercase tracking-normal text-[var(--text-secondary)]">
+                          {contactsData.winning_scope === 'opportunity' ? 'Opportunity' : 'Account'}
+                        </span>
+                      )}
+                    </h4>
+                    {isAdmin && !contactFormOpen && (
+                      <button
+                        type="button"
+                        onClick={openAddContactForm}
+                        className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 hover:underline flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Add contact
+                      </button>
+                    )}
+                  </div>
+
+                  {isAdmin && contactFormOpen && (
+                    <form
+                      onSubmit={handleSaveContact}
+                      className="mb-3 p-3 rounded-xl bg-[var(--bg-secondary)] border border-teal-500/30 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                          {editingContact ? 'Edit customer contact' : 'Add customer contact'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setContactFormOpen(false)
+                            setEditingContact(null)
+                          }}
+                          className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="text-[10px] font-semibold uppercase text-[var(--text-muted)] block mb-1">
+                            Contact Name
+                          </label>
+                          <input
+                            type="text"
+                            value={contactNameInput}
+                            onChange={(e) => setContactNameInput(e.target.value)}
+                            placeholder="e.g. Jane Doe"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-teal-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-semibold uppercase text-[var(--text-muted)] block mb-1">
+                            Email *
+                          </label>
+                          <input
+                            type="email"
+                            required
+                            value={contactEmailInput}
+                            onChange={(e) => setContactEmailInput(e.target.value)}
+                            placeholder="contact@customer.com"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-teal-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-semibold uppercase text-[var(--text-muted)] block mb-1">
+                            Phone
+                          </label>
+                          <input
+                            type="text"
+                            value={contactPhoneInput}
+                            onChange={(e) => setContactPhoneInput(e.target.value)}
+                            placeholder="+1-555-0100"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-teal-500"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)]">
+                          <label className="inline-flex items-center gap-1 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="contact_scope_drawer"
+                              checked={contactScopeInput === 'opportunity'}
+                              onChange={() => setContactScopeInput('opportunity')}
+                            />
+                            This opportunity
+                          </label>
+                          {opp?.account_name && (
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="radio"
+                                name="contact_scope_drawer"
+                                checked={contactScopeInput === 'account'}
+                                onChange={() => setContactScopeInput('account')}
+                              />
+                              All deals for {opp.account_name}
+                            </label>
+                          )}
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={isSavingContact}
+                          className="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-semibold hover:bg-teal-500 disabled:opacity-50 flex items-center gap-1"
+                        >
+                          <Save className="w-3 h-3" />
+                          {isSavingContact ? 'Saving...' : 'Save contact'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {contactsLoading ? (
+                    <Skeleton className="h-12 w-full rounded-xl" />
+                  ) : (contactsData?.effective_contacts?.length || 0) > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {contactsData!.effective_contacts.map((c) => (
+                        <div
+                          key={c.id}
+                          className="p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] flex items-start justify-between gap-2"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-semibold text-[var(--text-primary)] truncate">
+                                {c.contact_name || 'Primary Contact'}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border)] text-[9px] font-semibold uppercase text-[var(--text-muted)]">
+                                {c.scope === 'opportunity' ? 'Opp' : 'Account'}
+                              </span>
+                            </div>
+                            <a
+                              href={`mailto:${c.email}`}
+                              className="text-teal-600 dark:text-teal-400 hover:underline flex items-center gap-1 truncate"
+                              title={c.email}
+                            >
+                              <Mail className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{c.email}</span>
+                            </a>
+                            {c.phone && (
+                              <div className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1">
+                                <Phone className="w-3 h-3 shrink-0 text-[var(--text-muted)]" />
+                                <span>{c.phone}</span>
+                              </div>
+                            )}
+                          </div>
+                          {isAdmin && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openEditContactForm(c)}
+                                title="Edit contact"
+                                className="p-1 rounded hover:bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              {confirmDeleteContactId === c.id ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteContact(c.id)}
+                                    className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold"
+                                  >
+                                    Delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteContactId(null)}
+                                    className="px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-[10px] text-[var(--text-muted)]"
+                                  >
+                                    No
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteContactId(c.id)}
+                                  title="Delete contact"
+                                  className="p-1 rounded hover:bg-rose-500/10 text-[var(--text-muted)] hover:text-rose-500"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] text-xs text-[var(--text-muted)]">
+                      No customer contact linked to this opportunity or account.
+                    </div>
+                  )}
+
+                  {isAdmin &&
+                    contactsData?.winning_scope === 'opportunity' &&
+                    (contactsData?.account_contacts?.length || 0) > 0 && (
+                      <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                        {contactsData.account_contacts.length} account-level contact(s) on{' '}
+                        {contactsData.account_name || 'this account'} overridden by opportunity contact(s).
+                      </p>
+                    )}
                 </div>
 
                 {/* Section 4: Custom Columns (Cols) */}

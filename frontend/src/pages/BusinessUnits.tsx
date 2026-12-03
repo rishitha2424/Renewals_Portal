@@ -15,8 +15,9 @@ import {
   AlertCircle
 } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
-import api from '@/api/client'
-import { formatACV, formatCount, formatCurrency, getForecastCategoryLabel } from '@/utils/format'
+import { useAuthStore } from '@/store/authStore'
+import api, { buildFilterParams } from '@/api/client'
+import { formatACV, formatCount, formatCurrency, formatSignedACV, formatSignedCount, getForecastCategoryLabel } from '@/utils/format'
 import Card from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { PageNoSnapshotState } from '@/components/ui/PageNoSnapshotState'
@@ -58,6 +59,8 @@ function getCategoryBadgeStyle(cat: string) {
 
 function BusinessUnitsContent() {
   const { activeSnapshotId, globalFilters, setGlobalFilters } = useAppStore()
+  const { currentUser } = useAuthStore()
+  const isKam = currentUser?.role === 'kam'
   const metricMode = (useAppStore((s: any) => s.metricMode) || 'Amount') as MetricMode
 
   const [compare, setCompare] = useState<'yesterday' | 'last_week'>('yesterday')
@@ -78,29 +81,29 @@ function BusinessUnitsContent() {
 
   // Fetch summary
   const { data: summary, isLoading, error, refetch } = useQuery({
-    queryKey: ['v2-bu-summary', activeSnapshotId, compare, globalFilters?.period, globalFilters?.include_deleted_lost],
+    queryKey: ['v2-bu-summary', activeSnapshotId, compare, globalFilters],
     queryFn: async () => {
-      const res = await api.get('/v2/business-units/summary', {
-        params: {
-          as_of: activeSnapshotId ?? undefined,
-          compare,
-          period: globalFilters?.period,
-          exclude_deleted_lost: globalFilters?.include_deleted_lost === false ? true : undefined,
-        }
+      const params = buildFilterParams({
+        ...globalFilters,
+        as_of: activeSnapshotId ?? undefined,
+        compare,
       })
+      const res = await api.get('/v2/business-units/summary', { params })
       return res.data
     },
   })
 
   // Fetch Deals for Modal
   const { data: dealsData, isLoading: isDealsLoading } = useQuery({
-    queryKey: ['v2-bu-deals', activeSnapshotId, modalFilters, globalFilters?.period, globalFilters?.include_deleted_lost],
+    queryKey: ['v2-bu-deals', activeSnapshotId, modalFilters, globalFilters],
     queryFn: async () => {
+      const baseParams = buildFilterParams({
+        ...globalFilters,
+        as_of: activeSnapshotId ?? undefined,
+      })
       const res = await api.get('/v2/business-units/deals', {
         params: {
-          as_of: activeSnapshotId ?? undefined,
-          period: globalFilters?.period,
-          exclude_deleted_lost: globalFilters?.include_deleted_lost === false ? true : undefined,
+          ...baseParams,
           ...modalFilters,
         }
       })
@@ -111,14 +114,16 @@ function BusinessUnitsContent() {
 
   // Fetch Top Opportunities
   const { data: topOppsData, isLoading: isTopLoading } = useQuery({
-    queryKey: ['v2-bu-top', activeSnapshotId, topBuFilter, globalFilters?.period, globalFilters?.include_deleted_lost],
+    queryKey: ['v2-bu-top', activeSnapshotId, topBuFilter, globalFilters],
     queryFn: async () => {
+      const params = buildFilterParams({
+        ...globalFilters,
+        as_of: activeSnapshotId ?? undefined,
+      })
       const res = await api.get('/v2/business-units/top-opportunities', {
         params: {
-          as_of: activeSnapshotId ?? undefined,
+          ...params,
           bu: topBuFilter === 'All' ? undefined : topBuFilter,
-          period: globalFilters?.period,
-          exclude_deleted_lost: globalFilters?.include_deleted_lost === false ? true : undefined,
         }
       })
       return res.data
@@ -133,20 +138,35 @@ function BusinessUnitsContent() {
 
     const bu = isRowTotal ? undefined : rowId
     const category = isColTotal ? undefined : colId
+    const periodWord = kind === 'delta_yesterday' ? 'yesterday' : kind === 'delta_lastweek' ? 'last week' : null
 
     let formattedTitle = title
-    if (!bu && !category) {
-      formattedTitle = kind === 'delta_yesterday' ? 'All Business Units · Movement vs Yesterday' : (kind === 'delta_lastweek' ? 'All Business Units · Movement vs Last Week' : 'All Business Units · All Categories')
+    if (periodWord) {
+      const catDisp = category ? (category === 'Blank' ? 'Not yet proposed' : category) : null
+      if (!bu && !catDisp) {
+        formattedTitle = `Changed deals - All Business Units vs ${periodWord}`
+      } else if (bu && !catDisp) {
+        formattedTitle = `Changed deals - ${bu} vs ${periodWord}`
+      } else if (!bu && catDisp) {
+        formattedTitle = `Changed deals - All Business Units · ${catDisp} vs ${periodWord}`
+      } else {
+        formattedTitle = `Changed deals - ${bu} · ${catDisp} vs ${periodWord}`
+      }
+    } else if (!bu && !category) {
+      formattedTitle = 'All Business Units · All Categories'
     } else if (bu && !category) {
-      formattedTitle = kind === 'delta_yesterday' ? `${bu} · Movement vs Yesterday` : (kind === 'delta_lastweek' ? `${bu} · Movement vs Last Week` : `${bu} · All Categories`)
+      formattedTitle = `${bu} · All Categories`
     } else if (!bu && category) {
-      formattedTitle = `All Business Units · ${category === 'Blank' ? 'Not yet proposed' : category}`
+      const catDisp = category === 'Blank' ? 'Not yet proposed' : category
+      formattedTitle = `All Business Units · ${catDisp}`
     } else if (bu && category) {
-      formattedTitle = `${bu} · ${category === 'Blank' ? 'Not yet proposed' : category}`
+      const catDisp = category === 'Blank' ? 'Not yet proposed' : category
+      formattedTitle = `${bu} · ${catDisp}`
     }
 
+    const compParam = kind === 'delta_lastweek' ? 'last_week' : kind === 'delta_yesterday' ? 'yesterday' : undefined
     setModalTitle(formattedTitle)
-    setModalFilters({ bu, category, kind })
+    setModalFilters({ bu, category, kind, ...(compParam ? { compare: compParam } : {}) })
     setModalOpen(true)
   }
 
@@ -201,22 +221,19 @@ function BusinessUnitsContent() {
   const deltaKey = compare === 'yesterday' ? 'delta_yesterday' : 'delta_lastweek'
   const prevDate = compare === 'yesterday' ? rows[0]?.yesterday_date : rows[0]?.lastweek_date
 
-  // Formatting helpers for deltas
+  // Formatting helpers for deltas (independent +/- signs via shared formatters)
   const fmtD = (val: number, isCount: boolean) => {
-    if (!val) return '0'
-    const sign = val > 0 ? '+' : ''
-    if (isCount) return `${sign}${val}`
-    const abs = Math.abs(val)
-    if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`
-    if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(1)}K`
-    return `${sign}$${val.toFixed(0)}`
+    if (!val) return isCount ? '0' : '$0'
+    return isCount ? formatSignedCount(val) : formatSignedACV(val)
   }
 
   const deltaSpan = (d: any, isCount: boolean) => {
-    if (!d || d.count === undefined) return <span className="text-slate-400 dark:text-slate-500 font-normal">n/a</span>
+    if (!d || d.count == null || d.acv == null) {
+      return <span className="text-slate-400 dark:text-slate-500 font-normal text-xs">No baseline available</span>
+    }
     const v = isCount ? d.count : d.acv
-    if (!v) return <span className="text-[var(--text-muted)]">0</span>
-    const color = v > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+    if (!v) return <span className="text-[var(--text-muted)]">{isCount ? '0' : '$0'}</span>
+    const color = v > 0 ? 'text-teal-700 dark:text-teal-300' : 'text-rose-600 dark:text-rose-400'
     return <span className={`font-mono font-semibold tabular-nums ${color}`}>{fmtD(v, isCount)}</span>
   }
 
@@ -276,8 +293,8 @@ function BusinessUnitsContent() {
               <span className="px-2 py-0.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border)] text-[var(--text-secondary)] text-xs font-mono font-medium">
                 {data_slice}
               </span>
-              {/* Source Check Badge */}
-              {summary?.source_check && (() => {
+              {/* Source Check Badge (hidden for KAM users) */}
+              {!isKam && summary?.source_check && (() => {
                 const total = summary.source_check.total_cells_checked || 0
                 const diffCount = summary.source_check.diffs?.length || (summary.source_check.status === 'reconciles' ? 0 : 1)
                 const passed = Math.max(0, total - diffCount)
@@ -400,8 +417,10 @@ function BusinessUnitsContent() {
               amount={formatACV(total.acv)}
               count={total.count}
               subtitle={data_slice}
-              deltaYesterday={{ count: totals?.grand?.delta_yesterday?.count, acv: totals?.grand?.delta_yesterday?.acv }}
-              deltaLastWeek={{ count: totals?.grand?.delta_lastweek?.count, acv: totals?.grand?.delta_lastweek?.acv }}
+              deltaYesterday={totals?.grand?.delta_yesterday ?? null}
+              deltaLastWeek={totals?.grand?.delta_lastweek ?? null}
+              onDeltaYesterdayClick={() => handleCellClick(null, null, 'Changed deals - Total Portfolio ACV vs yesterday', 'delta_yesterday')}
+              onDeltaLastWeekClick={() => handleCellClick(null, null, 'Changed deals - Total Portfolio ACV vs last week', 'delta_lastweek')}
               onClick={() => handleCellClick(null, null, 'All Business Units · All Categories')}
               onDealsClick={() => handleCellClick(null, null, 'All Business Units · All Categories')}
             />
@@ -438,8 +457,10 @@ function BusinessUnitsContent() {
               amount={largestBu?.bu || '—'}
               badge={<span className="text-xs font-medium text-[var(--text-muted)] flex-shrink-0 px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border-subtle)]">{largestBuPct}% of total</span>}
               subtitle={formatACV(largestBu?.acv || 0)}
-              deltaYesterday={{ count: largestBu?.delta_yesterday?.count, acv: largestBu?.delta_yesterday?.acv }}
-              deltaLastWeek={{ count: largestBu?.delta_lastweek?.count, acv: largestBu?.delta_lastweek?.acv }}
+              deltaYesterday={largestBu?.delta_yesterday ?? null}
+              deltaLastWeek={largestBu?.delta_lastweek ?? null}
+              onDeltaYesterdayClick={() => largestBu?.bu && handleCellClick(largestBu.bu, null, `Changed deals - ${largestBu.bu} vs yesterday`, 'delta_yesterday')}
+              onDeltaLastWeekClick={() => largestBu?.bu && handleCellClick(largestBu.bu, null, `Changed deals - ${largestBu.bu} vs last week`, 'delta_lastweek')}
               onClick={() => largestBu?.bu && handleBuShareClick(largestBu.bu)}
               onDealsClick={() => largestBu?.bu && handleBuShareClick(largestBu.bu)}
             />
@@ -451,8 +472,10 @@ function BusinessUnitsContent() {
               amount={`${commitCov}%`}
               badge={<span className="text-xs font-medium text-[var(--text-muted)] flex-shrink-0 px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border-subtle)]">{formatACV(totalCommit)} Commit</span>}
               subtitle="Commit / Total ACV"
-              deltaYesterday={{ count: totals?.categories?.['Commit']?.delta_yesterday?.count, acv: totals?.categories?.['Commit']?.delta_yesterday?.acv }}
-              deltaLastWeek={{ count: totals?.categories?.['Commit']?.delta_lastweek?.count, acv: totals?.categories?.['Commit']?.delta_lastweek?.acv }}
+              deltaYesterday={totals?.categories?.['Commit']?.delta_yesterday ?? null}
+              deltaLastWeek={totals?.categories?.['Commit']?.delta_lastweek ?? null}
+              onDeltaYesterdayClick={() => handleCellClick(null, 'Commit', 'Changed deals - Commit Coverage vs yesterday', 'delta_yesterday')}
+              onDeltaLastWeekClick={() => handleCellClick(null, 'Commit', 'Changed deals - Commit Coverage vs last week', 'delta_lastweek')}
               onClick={() => handleCellClick(null, 'Commit', 'All Business Units · Commit Deals')}
               onDealsClick={() => handleCellClick(null, 'Commit', 'All Business Units · Commit Deals')}
             />
@@ -480,6 +503,7 @@ function BusinessUnitsContent() {
                   deltas={gridDeltas}
                   metricMode={metricMode}
                   onCellClick={handleCellClick}
+                  onDeltaClick={(rowId, colId, kind, t) => handleCellClick(rowId, colId, t, kind)}
                   compareDate={prevDate}
                   yesterdayDate={summary.yesterday_date}
                   lastweekDate={summary.lastweek_date}
@@ -566,23 +590,49 @@ function BusinessUnitsContent() {
         <ChartCard
           type="vertical-bars"
           title="Commit coverage by BU"
-          subtitle="Percentage of renewals in Closed + Commit"
+          subtitle="Share of total BU ACV in Closed + Commit (full track = 100% of BU)"
+          scaleByPercentage={true}
+          legend={[
+            { label: 'Closed', color: '#059669' },
+            { label: 'Commit', color: '#2563EB' },
+            { label: 'Other / Open Pipeline', color: '#CBD5E1' },
+          ]}
           data={sortedRowsByAcv.slice(0, 8).map((r: any) => {
             const cAcv = r.cells?.['Commit']?.acv || 0
+            const cCnt = r.cells?.['Commit']?.count || 0
             const clAcv = r.cells?.['Closed']?.acv || 0
+            const clCnt = r.cells?.['Closed']?.count || 0
             const cov = r.acv > 0 ? ((cAcv + clAcv) / r.acv) * 100 : 0
             return {
               label: r.bu,
               value: cAcv + clAcv,
               formattedValue: `${cov.toFixed(1)}%`,
               percentage: cov,
-              sublabel: r.count ? `${formatCount(r.count)} ${r.count === 1 ? 'deal' : 'deals'}` : undefined,
+              sublabel: r.count ? `All ${formatCount(r.count)} ${r.count === 1 ? 'deal' : 'deals'}` : undefined,
               dealsCount: r.count,
               color: '#2563EB',
-              onClick: () => handleCellClick(r.bu, 'Commit', `${r.bu} · Commit Deals`),
+              onClick: () => handleBuShareClick(r.bu),
+              series: [
+                {
+                  name: 'Closed',
+                  value: clAcv,
+                  count: clCnt,
+                  formattedValue: formatACV(clAcv),
+                  color: '#059669',
+                  onClick: () => handleCellClick(r.bu, 'Closed', `${r.bu} · Closed Deals`),
+                },
+                {
+                  name: 'Commit',
+                  value: cAcv,
+                  count: cCnt,
+                  formattedValue: formatACV(cAcv),
+                  color: '#2563EB',
+                  onClick: () => handleCellClick(r.bu, 'Commit', `${r.bu} · Commit Deals`),
+                },
+              ],
             }
           })}
-          className="min-h-[180px]"
+          className="min-h-[240px]"
         />
 
         <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-xl shadow-xs overflow-hidden">
@@ -687,20 +737,24 @@ function BusinessUnitsContent() {
                     <td
                       onClick={(e) => {
                         e.stopPropagation()
-                        handleCellClick(r.bu, null, `${r.bu} · Movement vs Yesterday`, 'delta_yesterday')
+                        if (r.delta_yesterday && r.delta_yesterday.count != null) {
+                          handleCellClick(r.bu, null, `Changed deals - ${r.bu} vs yesterday`, 'delta_yesterday')
+                        }
                       }}
-                      className="py-2.5 px-2 text-center font-mono tabular-nums hover:underline cursor-pointer"
-                      title={`View ${r.bu} deals with movement vs yesterday`}
+                      className={`py-2.5 px-2 text-center font-mono tabular-nums ${r.delta_yesterday && r.delta_yesterday.count != null ? 'hover:underline cursor-pointer' : 'cursor-default'}`}
+                      title={r.delta_yesterday && r.delta_yesterday.count != null ? `View ${r.bu} deals changed vs yesterday` : 'No baseline available'}
                     >
                       {deltaSpan(r.delta_yesterday, false)}
                     </td>
                     <td
                       onClick={(e) => {
                         e.stopPropagation()
-                        handleCellClick(r.bu, null, `${r.bu} · Movement vs Last Week`, 'delta_lastweek')
+                        if (r.delta_lastweek && r.delta_lastweek.count != null) {
+                          handleCellClick(r.bu, null, `Changed deals - ${r.bu} vs last week`, 'delta_lastweek')
+                        }
                       }}
-                      className="py-2.5 px-2 text-center font-mono tabular-nums hover:underline cursor-pointer"
-                      title={`View ${r.bu} deals with movement vs last week`}
+                      className={`py-2.5 px-2 text-center font-mono tabular-nums ${r.delta_lastweek && r.delta_lastweek.count != null ? 'hover:underline cursor-pointer' : 'cursor-default'}`}
+                      title={r.delta_lastweek && r.delta_lastweek.count != null ? `View ${r.bu} deals changed vs last week` : 'No baseline available'}
                     >
                       {deltaSpan(r.delta_lastweek, false)}
                     </td>
@@ -749,20 +803,24 @@ function BusinessUnitsContent() {
                 <td
                   onClick={(e) => {
                     e.stopPropagation()
-                    handleCellClick(null, null, 'All Business Units · Movement vs Yesterday', 'delta_yesterday')
+                    if (totals.grand.delta_yesterday && totals.grand.delta_yesterday.count != null) {
+                      handleCellClick(null, null, 'Changed deals - All Business Units vs yesterday', 'delta_yesterday')
+                    }
                   }}
-                  className="py-2.5 px-2 text-center font-mono font-bold tabular-nums hover:underline cursor-pointer"
-                  title="View All deals with movement vs yesterday"
+                  className={`py-2.5 px-2 text-center font-mono font-bold tabular-nums ${totals.grand.delta_yesterday && totals.grand.delta_yesterday.count != null ? 'hover:underline cursor-pointer' : 'cursor-default'}`}
+                  title={totals.grand.delta_yesterday && totals.grand.delta_yesterday.count != null ? 'View All deals changed vs yesterday' : 'No baseline available'}
                 >
                   {deltaSpan(totals.grand.delta_yesterday, false)}
                 </td>
                 <td
                   onClick={(e) => {
                     e.stopPropagation()
-                    handleCellClick(null, null, 'All Business Units · Movement vs Last Week', 'delta_lastweek')
+                    if (totals.grand.delta_lastweek && totals.grand.delta_lastweek.count != null) {
+                      handleCellClick(null, null, 'Changed deals - All Business Units vs last week', 'delta_lastweek')
+                    }
                   }}
-                  className="py-2.5 px-2 text-center font-mono font-bold tabular-nums hover:underline cursor-pointer"
-                  title="View All deals with movement vs last week"
+                  className={`py-2.5 px-2 text-center font-mono font-bold tabular-nums ${totals.grand.delta_lastweek && totals.grand.delta_lastweek.count != null ? 'hover:underline cursor-pointer' : 'cursor-default'}`}
+                  title={totals.grand.delta_lastweek && totals.grand.delta_lastweek.count != null ? 'View All deals changed vs last week' : 'No baseline available'}
                 >
                   {deltaSpan(totals.grand.delta_lastweek, false)}
                 </td>
@@ -932,6 +990,7 @@ function BusinessUnitsContent() {
       {/* 6. Click-Through Deals Centered Modal */}
       {modalOpen && (
         <DealListModal
+          key={`${modalTitle}:${JSON.stringify(modalFilters)}`}
           title={modalTitle}
           isLoading={!customDeals && isDealsLoading}
           deals={(customDeals || dealsData?.deals || []).map((d: any) => ({
@@ -939,9 +998,10 @@ function BusinessUnitsContent() {
             owner: d.opportunity_owner || d.owner,
             stage: d.stage_number || d.stage,
           }))}
+          deltaGroups={customDeals ? undefined : dealsData?.delta_groups}
           initialFilters={customDeals ? undefined : {
             business_unit_primary: modalFilters?.kind ? undefined : (modalFilters?.bu || undefined),
-            forecast_category: modalFilters?.category || undefined,
+            forecast_category: modalFilters?.kind ? undefined : (modalFilters?.category || undefined),
           }}
           onSelectOpp={(id) => {
             setSelectedOppId(id)

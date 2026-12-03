@@ -51,7 +51,8 @@ import { ColumnHeaderMenu } from '@/components/explorer/ColumnHeaderMenu'
 import { DealNotesDrawer } from '@/components/explorer/DealNotesDrawer'
 import { EditableCell } from '@/components/explorer/EditableCell'
 import { useAppStore } from '@/store/appStore'
-import { formatACV, formatCount } from '@/utils/format'
+import { useAuthStore } from '@/store/authStore'
+import { formatACV, formatCount, formatMonthsDelayed } from '@/utils/format'
 import { Card } from '@/components/ui/Card'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import SectionNav from '@/components/common/SectionNav'
@@ -71,6 +72,8 @@ export interface ColumnMeta {
   custom_type?: string
   dropdown_options?: string[]
   source_header?: string | null
+  hidden_by_default?: boolean
+  is_contact_column?: boolean
 }
 
 export interface FilterRule {
@@ -122,13 +125,21 @@ const BOOLEAN_OPERATORS = [
 
 export default function Opportunities() {
   const { activeSnapshotId, globalFilters } = useAppStore()
+  const { currentUser } = useAuthStore()
+  const isKam = currentUser?.role === 'kam'
+  const [includeDeletedLost, setIncludeDeletedLost] = useState<boolean>(false)
 
   // 1. Fetch Columns Metadata (all 172 columns in exact raw order)
   const { data: colsResp, isLoading: colsLoading } = useQuery({
     queryKey: ['explorer-columns', activeSnapshotId],
     queryFn: () => getExplorerColumns(activeSnapshotId),
   })
-  const allColumns: ColumnMeta[] = useMemo(() => colsResp?.columns || [], [colsResp])
+  const allColumns: ColumnMeta[] = useMemo(() => {
+    const base: ColumnMeta[] = colsResp?.columns || []
+    const optional: ColumnMeta[] = colsResp?.optional_columns || []
+    const seen = new Set(base.map((c) => c.name))
+    return [...base, ...optional.filter((c) => !seen.has(c.name))]
+  }, [colsResp])
 
   // Custom columns query
   const { data: customColsList = [], refetch: refetchCustomCols } = useQuery<CustomColumnItem[]>({
@@ -138,29 +149,42 @@ export default function Opportunities() {
 
   // 2. Fetch Quick Filter distinct options
   const { data: quickFiltersData } = useQuery({
-    queryKey: ['explorer-quick-filters', activeSnapshotId],
-    queryFn: () => getExplorerQuickFilters(activeSnapshotId),
+    queryKey: ['explorer-quick-filters', activeSnapshotId, isKam ? includeDeletedLost : 'mgmt'],
+    queryFn: () => getExplorerQuickFilters(activeSnapshotId, isKam ? includeDeletedLost : undefined),
   })
 
-  // Visible columns selection (defaults to all columns in original order)
+  // Visible columns selection (defaults to all non-hidden columns, including Customer Contact)
   const [visibleColNames, setVisibleColNames] = useState<string[]>([])
   useEffect(() => {
     if (allColumns.length === 0) return
     setVisibleColNames((prev) => {
+      const defaultContactCols = allColumns
+        .filter((c) => c.is_contact_column && !c.hidden_by_default)
+        .map((c) => c.name)
+      const customColNames = allColumns.filter((c) => c.is_custom).map((c) => c.name)
+
       if (prev.length === 0) {
         try {
           const saved = localStorage.getItem('mobileum_explorer_columns')
           if (saved) {
             const parsed = JSON.parse(saved)
             if (Array.isArray(parsed) && parsed.length > 0) {
-              const customColNames = allColumns.filter((c) => c.is_custom).map((c) => c.name)
-              return [...parsed, ...customColNames.filter((n) => !parsed.includes(n))]
+              let nextSaved = parsed
+              // Ensure Customer Contact becomes visible by default once even for returning browsers, while preserving subsequent manual hides
+              if (defaultContactCols.length > 0 && !localStorage.getItem('mobileum_explorer_contact_col_default_v1')) {
+                nextSaved = [...parsed, ...defaultContactCols.filter((n) => !parsed.includes(n))]
+                localStorage.setItem('mobileum_explorer_contact_col_default_v1', '1')
+                localStorage.setItem('mobileum_explorer_columns', JSON.stringify(nextSaved))
+              }
+              return [...nextSaved, ...customColNames.filter((n) => !nextSaved.includes(n))]
             }
           }
+          if (defaultContactCols.length > 0) {
+            localStorage.setItem('mobileum_explorer_contact_col_default_v1', '1')
+          }
         } catch (_) { }
-        return allColumns.map((c) => c.name)
+        return allColumns.filter((c) => !c.hidden_by_default).map((c) => c.name)
       } else {
-        const customColNames = allColumns.filter((c) => c.is_custom).map((c) => c.name)
         const missing = customColNames.filter((n) => !prev.includes(n))
         return missing.length > 0 ? [...prev, ...missing] : prev
       }
@@ -181,7 +205,6 @@ export default function Opportunities() {
 
   // Filter Builder state
   const [filters, setFilters] = useState<FilterRule[]>([])
-  const [includeDeletedLost, setIncludeDeletedLost] = useState<boolean>(false)
 
   // Quick filters selection states
   const [selectedSalesTypes, setSelectedSalesTypes] = useState<string[]>([])
@@ -309,7 +332,7 @@ export default function Opportunities() {
     return list
   }, [filters, selectedFiscalPeriods])
 
-  // 3. Fetch Reconciliation Summary (Whole snapshot + current filter)
+  // 3. Fetch Reconciliation Summary (Whole snapshot + current filter, internal/management only)
   const { data: reconcileData } = useQuery({
     queryKey: ['explorer-reconcile', activeSnapshotId, effectiveFilterSpec, effectiveCustomFilters],
     queryFn: () =>
@@ -317,6 +340,7 @@ export default function Opportunities() {
         filter_spec: effectiveFilterSpec,
         filters: effectiveCustomFilters,
       }),
+    enabled: !!activeSnapshotId && !isKam,
   })
 
   // 4. Fetch Rows
@@ -431,7 +455,7 @@ export default function Opportunities() {
   }
 
   const handleResetToExcelOrder = () => {
-    const original = allColumns.map((c) => c.name)
+    const original = allColumns.filter((c) => !c.hidden_by_default).map((c) => c.name)
     setVisibleColNames(original)
     localStorage.setItem('mobileum_explorer_columns', JSON.stringify(original))
   }
@@ -632,9 +656,19 @@ export default function Opportunities() {
   }
 
   // Render cell formatting
-  const formatCellValue = (val: any) => {
+  const formatCellValue = (val: any, colName?: string) => {
     if (val === null || val === undefined || String(val).trim() === '') {
       return <span className="text-[var(--text-muted)] opacity-60">—</span>
+    }
+    if (colName && (/^months\s*delayed/i.test(colName.trim()) || colName.trim() === 'months_delayed')) {
+      return formatMonthsDelayed(val, { zeroLabel: 'On schedule' })
+    }
+    if (colName && (/^probability/i.test(colName.trim()) || colName.trim() === 'probability_pct')) {
+      const n = typeof val === 'number' ? val : Number(val)
+      if (Number.isFinite(n)) return Number.isInteger(n) ? `${n}%` : `${n.toFixed(1)}%`
+    }
+    if (typeof val === 'number' && !Number.isInteger(val)) {
+      return Number(val.toFixed(2)).toString()
     }
     return String(val)
   }
@@ -646,20 +680,28 @@ export default function Opportunities() {
     return allColumns.filter((c) => c.name.toLowerCase().includes(q))
   }, [allColumns, colSearchQuery])
 
+  // Resolve live row data from latest fetched rows so contact/annotation edits appear immediately without reload
+  const liveSelectedRowData = useMemo(() => {
+    if (!selectedRowData) return null
+    const targetId = selectedRowData._opp_id_18 || selectedRowData['Opportunity ID 18 Digit'] || selectedRowData._id
+    if (!targetId) return selectedRowData
+    return rows.find((r: any) => (r._opp_id_18 || r['Opportunity ID 18 Digit'] || r._id) === targetId) || selectedRowData
+  }, [selectedRowData, rows])
+
   // Filter drawer properties based on search query
   const drawerFields = useMemo(() => {
-    if (!selectedRowData) return []
+    if (!liveSelectedRowData) return []
     const originalOrder = allColumns.map((c) => c.name)
     const list = originalOrder.map((colName) => ({
       name: colName,
-      value: selectedRowData[colName],
+      value: liveSelectedRowData[colName],
     }))
     if (!drawerSearchQuery.trim()) return list
     const q = drawerSearchQuery.toLowerCase()
     return list.filter(
       (f) => f.name.toLowerCase().includes(q) || String(f.value || '').toLowerCase().includes(q)
     )
-  }, [selectedRowData, allColumns, drawerSearchQuery])
+  }, [liveSelectedRowData, allColumns, drawerSearchQuery])
 
   const explorerSections = useMemo(() => {
     const list: { id: string; title: string }[] = []
@@ -693,19 +735,21 @@ export default function Opportunities() {
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-black text-[var(--text-primary)] whitespace-nowrap">Data Explorer</h1>
             <span className="text-xs px-2.5 py-0.5 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 font-semibold border border-teal-500/20 whitespace-nowrap">
-              Full Excel View
+              {isKam ? 'My Portfolio Deals' : 'Full Excel View'}
             </span>
-            {/* Reconciliation Badge */}
-            <button
-              type="button"
-              onClick={() => setShowReconcileModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors whitespace-nowrap"
-              id="explorer-reconcile-badge"
-              title="Click to view reconciliation with raw Excel Renewals scope"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Reconciliation</span>
-            </button>
+            {/* Reconciliation Badge (hidden for KAM) */}
+            {!isKam && (
+              <button
+                type="button"
+                onClick={() => setShowReconcileModal(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors whitespace-nowrap"
+                id="explorer-reconcile-badge"
+                title="Click to view reconciliation with raw Excel Renewals scope"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Reconciliation</span>
+              </button>
+            )}
           </div>
           <p className="text-xs text-[var(--text-muted)] mt-1 font-medium">
             Showing <strong className="text-[var(--text-primary)]">{formatCount(totalCount)}</strong> of{' '}
@@ -741,18 +785,20 @@ export default function Opportunities() {
             )}
           </div>
 
-          {/* + Add custom column button */}
-          <button
-            type="button"
-            disabled={!isAdmin}
-            onClick={() => setShowAddColsModal(true)}
-            className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition-all disabled:opacity-40 disabled:hover:bg-teal-500/10 disabled:cursor-not-allowed whitespace-nowrap"
-            title={isAdmin ? 'Add custom column' : 'Sign in as admin to add custom column'}
-            id="explorer-add-columns-btn"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Add column</span>
-          </button>
+          {/* + Add custom column button (Admin/Management only) */}
+          {!isKam && (
+            <button
+              type="button"
+              disabled={!isAdmin}
+              onClick={() => setShowAddColsModal(true)}
+              className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition-all disabled:opacity-40 disabled:hover:bg-teal-500/10 disabled:cursor-not-allowed whitespace-nowrap"
+              title={isAdmin ? 'Add custom column' : 'Sign in as admin to add custom column'}
+              id="explorer-add-columns-btn"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Add column</span>
+            </button>
+          )}
 
           {/* Column Picker Button */}
           <button
@@ -1204,7 +1250,7 @@ export default function Opportunities() {
                       )}
                     </div>
                     <p className="text-xs text-[var(--text-muted)] italic">
-                      As stored in the Excel
+                      {isKam ? 'Counts match active deals shown below' : 'As stored in the Excel'}
                     </p>
                   </div>
                 </div>
@@ -1505,7 +1551,7 @@ export default function Opportunities() {
             <div className="flex items-center gap-2">
               <Columns className="w-4 h-4 text-teal-600" />
               <h3 className="font-bold text-sm text-[var(--text-primary)]">
-                Column Chooser ({visibleColNames.length} of 172 selected)
+                Column Chooser ({visibleColNames.length} of {allColumns.length} selected)
               </h3>
             </div>
             <div className="flex items-center gap-2">
@@ -1514,7 +1560,7 @@ export default function Opportunities() {
                 onClick={handleShowAllCols}
                 className="text-xs px-2.5 py-1 rounded bg-[var(--bg-secondary)] text-[var(--text-primary)] border border-[var(--border)] hover:bg-[var(--bg-hover)] font-medium"
               >
-                Show All 172
+                Show All {allColumns.length}
               </button>
               <button
                 type="button"
@@ -1642,18 +1688,20 @@ export default function Opportunities() {
                 })}
 
                 {/* "+" at the end of the table header to quickly add columns */}
-                <th className="px-2 py-2 text-center w-10 border-l border-[var(--border)] bg-[var(--bg-secondary)]">
-                  <button
-                    type="button"
-                    disabled={!isAdmin}
-                    onClick={() => setShowAddColsModal(true)}
-                    className="p-1 rounded text-teal-600 dark:text-teal-400 hover:bg-teal-100 dark:hover:bg-teal-950/50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                    title={isAdmin ? '+ Add columns' : 'Sign in as admin to add columns'}
-                    aria-label="Add columns"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </th>
+                {!isKam && (
+                  <th className="px-2 py-2 text-center w-10 border-l border-[var(--border)] bg-[var(--bg-secondary)]">
+                    <button
+                      type="button"
+                      disabled={!isAdmin}
+                      onClick={() => setShowAddColsModal(true)}
+                      className="p-1 rounded text-teal-600 dark:text-teal-400 hover:bg-teal-100 dark:hover:bg-teal-950/50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                      title={isAdmin ? '+ Add columns' : 'Sign in as admin to add columns'}
+                      aria-label="Add columns"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </th>
+                )}
               </tr>
             </thead>
 
@@ -1753,12 +1801,16 @@ export default function Opportunities() {
                         }
 
                         const val = row[colName]
+                        const formatted = formatCellValue(val, colName)
                         return (
                           <td
                             key={colName}
-                            className="px-3 py-2 whitespace-nowrap text-[var(--text-primary)] border-r border-[var(--border)] last:border-r-0 font-medium"
+                            title={colMeta?.is_contact_column && typeof val === 'string' && val ? val : undefined}
+                            className={`px-3 py-2 whitespace-nowrap text-[var(--text-primary)] border-r border-[var(--border)] last:border-r-0 font-medium ${
+                              colMeta?.is_contact_column ? 'max-w-[260px] truncate' : ''
+                            }`}
                           >
-                            {formatCellValue(val)}
+                            {formatted}
                           </td>
                         )
                       })}
@@ -1874,7 +1926,7 @@ export default function Opportunities() {
                     {field.name}
                   </span>
                   <span className="text-[var(--text-primary)] font-medium break-all text-right">
-                    {formatCellValue(field.value)}
+                    {formatCellValue(field.value, field.name)}
                   </span>
                 </div>
               ))}

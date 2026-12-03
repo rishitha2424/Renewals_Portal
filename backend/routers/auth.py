@@ -202,6 +202,13 @@ def get_current_user_profile(ctx: UserContext = Depends(require_authenticated), 
     user = db.query(User).filter(User.id == ctx.user_id).first()
     aliases = [a.alias_name for a in user.aliases] if user and hasattr(user, "aliases") else ctx.owner_aliases
     from backend.services.settings_service import SettingsService
+    kam_region_count = None
+    if ctx.is_kam:
+        try:
+            from backend.services.v2_overview_service import V2OverviewService
+            kam_region_count = V2OverviewService(db).get_kam_region_footprint(ctx).get("portfolio_region_count", 0)
+        except Exception:
+            kam_region_count = 0
     user_data = {
         "id": ctx.user_id,
         "email": ctx.email or (user.email if user else ""),
@@ -210,6 +217,7 @@ def get_current_user_profile(ctx: UserContext = Depends(require_authenticated), 
         "is_owner": ctx.is_owner,
         "owner_name": ctx.owner_name,
         "owner_aliases": aliases,
+        "kam_region_count": kam_region_count,
         "must_change_password": bool(user.must_change_password if user else False),
         "timezone": SettingsService.get_timezone(db) or "",
     }

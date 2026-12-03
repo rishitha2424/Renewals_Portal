@@ -13,6 +13,7 @@ export interface UserProfile {
   is_owner: boolean
   owner_name?: string
   aliases?: string[]
+  kam_region_count?: number | null
   timezone?: string
   must_change_password?: boolean
   last_login?: string

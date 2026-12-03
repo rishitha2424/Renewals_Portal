@@ -249,16 +249,25 @@ def round22_data():
     db.close()
 
 
-# ── TEST 1: Security 403 on Company Exports & Executive Routes ────────────────
+# ── TEST 1: Admin Exports stay 403 while Standardized V2/Exports are Scoped to KAM ──
 def test_kam_blocked_from_company_exports_and_executive_routes(round22_data):
     client = round22_data["client"]
     luay_headers = {"Authorization": f"Bearer {round22_data['luay_token']}"}
+    other_opp_id = round22_data["opp_raphael"].opportunity_id_18
 
-    forbidden_routes = [
-        ("GET", "/api/export/pptx"),
-        ("GET", "/api/export/excel"),
+    # Admin-only global audit/raw custom column endpoints remain 403 for KAM
+    admin_only_routes = [
         ("GET", "/api/custom-columns/audit/export"),
         ("GET", "/api/custom-columns/export-full-excel"),
+    ]
+    for method, route in admin_only_routes:
+        res = client.get(route, headers=luay_headers)
+        assert res.status_code == 403, f"Expected 403 for KAM on {method} {route}, got {res.status_code}"
+
+    # Standardized Management/KAM V2 & Export routes return 200 strictly scoped to KAM's own deals
+    scoped_routes = [
+        ("GET", "/api/export/pptx"),
+        ("GET", "/api/export/excel"),
         ("GET", "/api/opportunities/export"),
         ("POST", "/api/v2/explorer/export"),
         ("GET", "/api/v2/explorer/columns"),
@@ -272,12 +281,16 @@ def test_kam_blocked_from_company_exports_and_executive_routes(round22_data):
         ("GET", "/api/v2/expiry/summary"),
     ]
 
-    for method, route in forbidden_routes:
+    for method, route in scoped_routes:
         if method == "GET":
             res = client.get(route, headers=luay_headers)
         else:
             res = client.post(route, json={}, headers=luay_headers)
-        assert res.status_code == 403, f"Expected 403 for KAM on {method} {route}, got {res.status_code}"
+        assert res.status_code == 200, f"Expected 200 for KAM on {method} {route}, got {res.status_code}"
+        if route in ("/api/v2/explorer/rows", "/api/v2/explorer/export", "/api/opportunities/export"):
+            assert other_opp_id not in res.text, f"Leak of other KAM deal on {route}"
+            assert "Raphael Roale" not in res.text, f"Leak of other KAM owner on {route}"
+            assert "Telefonica Brasil" not in res.text, f"Leak of other KAM account on {route}"
 
 
 # ── TEST 2: KAM Opportunity Isolation (Cannot Access Another Owner's Deal) ───

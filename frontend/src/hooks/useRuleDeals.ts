@@ -36,6 +36,14 @@ export function useRuleDeals() {
         return m ? parseInt(m[1], 10) : undefined
       })()
 
+      const isDeltaParams = Boolean(
+        (params.kind && String(params.kind).includes('delta')) ||
+        params.compare === 'yesterday' ||
+        params.compare === 'last_week'
+      )
+      const resolvedInitialFilters =
+        opts.initialFilters !== undefined ? opts.initialFilters : (isDeltaParams ? undefined : params)
+
       const directDeals = params.deals || opts.deals
       if (directDeals && Array.isArray(directDeals) && directDeals.length > 0) {
         setModalState({
@@ -48,7 +56,7 @@ export function useRuleDeals() {
           })),
           deltaGroups: undefined,
           expectedCount: expected ?? directDeals.length,
-          initialFilters: opts.initialFilters || params,
+          initialFilters: resolvedInitialFilters,
           isLoading: false,
         })
         return
@@ -60,7 +68,7 @@ export function useRuleDeals() {
         deals: [],
         deltaGroups: undefined,
         expectedCount: expected,
-        initialFilters: opts.initialFilters || params,
+        initialFilters: resolvedInitialFilters,
         isLoading: true,
       })
 

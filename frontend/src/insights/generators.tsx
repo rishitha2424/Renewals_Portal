@@ -319,7 +319,7 @@ export function getRegionDeepDiveInsights(regionName: string, regData: any, port
   const closedAcv = regData.categories?.['Closed']?.acv || fcMap['Closed'] || 0
   const bestCaseAcv = regData.categories?.['Best Case']?.acv || fcMap['Best Case'] || 0
   if (regAcv > 0) {
-    const covPct = regData.commit_pct != null ? regData.commit_pct : (((commitAcv + closedAcv) / regAcv) * 100).toFixed(1)
+    const covPct = regData.commit_pct != null ? Number(regData.commit_pct).toFixed(1) : (((commitAcv + closedAcv) / regAcv) * 100).toFixed(1)
     items.push({
       id: 'rdd-coverage',
       text: (
@@ -611,11 +611,11 @@ export function getApprovalsInsights(approvalsData: any, onDrill?: (title: strin
       id: 'app-commit-unapproved',
       text: (
         <span>
-          Commit risk: <strong>{commitUnapproved.count} Commit contracts</strong> ({acvM(commitUnapproved.acv)}) are awaiting sign-off.
+          Commit risk: <strong>{commitUnapproved.count} Commit contracts</strong> ({acvM(commitUnapproved.acv)}) still require approval submission or sign-off.
         </span>
       ),
       linkText: 'Inspect deals',
-      onLinkClick: onDrill ? () => onDrill('Commit Deals Awaiting Approval', { forecast_category: 'Commit', approval_status: 'not_approved' }) : undefined,
+      onLinkClick: onDrill ? () => onDrill('Unapproved Commit Deals', { forecast_category: 'Commit', approval_status: 'not_approved' }) : undefined,
     })
   }
 

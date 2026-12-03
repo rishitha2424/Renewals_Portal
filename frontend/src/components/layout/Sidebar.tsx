@@ -71,8 +71,11 @@ export default function Sidebar() {
 
   const isKamUser = currentUser?.role === 'kam'
   const isAdminUser = currentUser?.role === 'admin' || isAdmin
+  const hideKamRegions = isKamUser && (currentUser?.kam_region_count ?? 0) < 2
 
-  const primaryItems = isKamUser ? KAM_NAV_ITEMS : NAV_ITEMS
+  const primaryItems = isKamUser
+    ? (hideKamRegions ? KAM_NAV_ITEMS.filter((item) => item.to !== '/regions') : KAM_NAV_ITEMS)
+    : NAV_ITEMS
   const adminItems = isAdminUser ? ADMIN_NAV_ITEMS : []
 
   const renderNavLinks = (items: typeof NAV_ITEMS, isMobile = false) => {

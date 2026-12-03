@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import Optional, List
 
 from backend.database import get_db
-from backend.services.context import get_user_context, UserContext, require_management_or_admin
+from backend.services.context import get_user_context, UserContext, require_portal_access
 from backend.services.v2_business_units_service import V2BusinessUnitsService
 from backend.services.scopes import FilterSpec
 from backend.routers.deps import get_filter_spec
@@ -11,7 +11,7 @@ from backend.routers.deps import get_filter_spec
 router = APIRouter(
     prefix="/api/v2/business-units",
     tags=["business-units-v2"],
-    dependencies=[Depends(require_management_or_admin)],
+    dependencies=[Depends(require_portal_access)],
 )
 
 
@@ -31,6 +31,7 @@ def get_bu_deals(
     category: Optional[str] = None,
     status: Optional[str] = None,
     kind: Optional[str] = None,
+    compare: Optional[str] = None,
     filter_spec: FilterSpec = Depends(get_filter_spec),
     db: Session = Depends(get_db),
     ctx: UserContext = Depends(get_user_context)
@@ -42,6 +43,7 @@ def get_bu_deals(
         category=category,
         status=status,
         kind=kind,
+        compare=compare,
         filter_spec=filter_spec,
     )
 

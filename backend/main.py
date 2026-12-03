@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.config import settings
 from backend.routers import snapshots, analytics, opportunities, export, health, admin_auth, settings as system_settings_router, custom_columns
 from backend.routers import v2_overview, v2_expiry, v2_approvals, v2_business_units, v2_regions, v2_delayed, v2_filters, v2_explorer
-from backend.routers import auth, admin_users, messages, email_admin, kam, search, notifications, comments, sso_auth, admin_sso
+from backend.routers import auth, admin_users, messages, email_admin, kam, search, notifications, comments, sso_auth, admin_sso, customer_contacts
 
 logging.basicConfig(
     level=logging.INFO,
@@ -337,6 +337,7 @@ app.include_router(custom_columns.router)
 app.include_router(comments.router)
 app.include_router(sso_auth.router, prefix="/api")
 app.include_router(admin_sso.router, prefix="/api")
+app.include_router(customer_contacts.router)
 
 from fastapi import Query, Depends
 from sqlalchemy.orm import Session

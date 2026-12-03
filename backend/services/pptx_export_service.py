@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Session
 from backend.config import settings
 from backend.models.snapshot import UploadSnapshot
 from backend.services.analytics_service import AnalyticsService, _opps_to_df
-from backend.services.context import ADMIN_CONTEXT
+from backend.services.context import ADMIN_CONTEXT, UserContext
 from backend.services.scopes import ScopeService, FilterSpec
 from backend.services.settings_service import SettingsService
 from backend.services.v2_overview_service import V2OverviewService
@@ -180,6 +181,229 @@ def _add_slide_notice(slide, prs, text: str) -> None:
 _REF_ORDER_CACHE: dict[tuple[str, int], tuple[dict[str, int], dict[str, int]]] = {}
 
 
+def _add_kam_period_footer(slide, prs, text: str) -> None:
+    """Add a clean compact Period footer line on each KAM slide."""
+    if not text:
+        return
+    margin_x = Inches(0.5)
+    box_h = Inches(0.24)
+    top = prs.slide_height - Inches(0.28)
+    width = prs.slide_width - Inches(1.0)
+    tb = slide.shapes.add_textbox(margin_x, top, width, box_h)
+    tf = tb.text_frame
+    tf.word_wrap = False
+    tf.margin_left = Inches(0.0)
+    tf.margin_right = Inches(0.0)
+    tf.margin_top = Inches(0.0)
+    tf.margin_bottom = Inches(0.0)
+    p = tf.paragraphs[0]
+    run = p.add_run()
+    run.text = text
+    run.font.name = "Calibri"
+    run.font.size = Pt(9)
+    run.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+
+
+def _apply_kam_pptx_deck(
+    prs: Presentation,
+    owner_label: str,
+    data_slice: str,
+    fmt_date: str,
+    opps: list,
+    bu_aps: dict,
+    comp_data: dict,
+    ra_order: dict,
+    rb_order: dict,
+    is_all_periods: bool = False,
+) -> None:
+    """Transform the 24-slide management template into the compact 7-8 slide KAM deck."""
+    from backend.services.v2_overview_service import _norm_region
+
+    slides_list = list(prs.slides)
+    if len(slides_list) < 17:
+        return
+
+    # 1. Cover slide
+    s_cover = slides_list[0]
+    for sp in s_cover.shapes:
+        if sp.has_text_frame and "Expiry, approvals and top opportunities by region" in sp.text_frame.text:
+            set_text(sp, f"Renewals summary for {owner_label}")
+    cov = find(s_cover, "Cover date")
+    if cov:
+        cov_txt = f"{owner_label} · All periods · as of {fmt_date}" if is_all_periods else f"{owner_label} · Period: {data_slice} · as of {fmt_date}"
+        set_text(cov[0], cov_txt)
+
+    # 5. Check movers slide (template index 4)
+    movers = comp_data.get("biggest_movers", [])[:10]
+    has_movers = len(movers) > 0
+
+    # 6. Top 10 Opportunities across KAM's regions (repurpose Slide 15's 5-column table)
+    s_top_opp = slides_list[15]
+    if s_top_opp.shapes.title is not None:
+        set_text(s_top_opp.shapes.title, "Top 10 Opportunities")
+    sub_15 = find(s_top_opp, "Data as of")
+    tot_acv = sum(float(o.forecast_acv_amount or 0) for o in opps)
+    top10_reg = sorted(
+        opps,
+        key=lambda o: (
+            -float(o.forecast_acv_amount or 0),
+            ra_order.get(str(o.opportunity_id_18 or "").strip(), 999999),
+        ),
+    )[:10]
+    if sub_15:
+        count_txt = (
+            f"Showing top {len(top10_reg)} of {len(opps):,} opportunities (${tot_acv/1e6:,.2f}M total)"
+            if len(opps) > 10
+            else f"{len(opps):,} opportunities (${tot_acv/1e6:,.2f}M) across regions"
+        )
+        period_seg = "All periods" if is_all_periods else f"Period: {data_slice}"
+        set_text(sub_15[0], f"Data as of {fmt_date}   |   {period_seg}   |   {count_txt}")
+    tb_15_list = find(s_top_opp, "Top 10 by BU table")
+    if tb_15_list:
+        tb15 = tb_15_list[0].table
+        setc(tb15.cell(0, 1), "Region", fill="keep")
+        target_rows_15 = max(1, len(top10_reg)) + 2
+        adjust_table_rows(tb15, target_rows_15)
+        if top10_reg:
+            for i, o in enumerate(top10_reg):
+                reg_lbl = _norm_region(getattr(o, "revised_sub_region", None) or getattr(o, "sub_region", None))
+                vals = [
+                    i + 1,
+                    reg_lbl,
+                    o.opportunity_id_18 or "",
+                    o.opportunity_name or "",
+                    money(o.forecast_acv_amount),
+                ]
+                for j, v in enumerate(vals):
+                    setc(tb15.cell(i + 1, j), str(v))
+        else:
+            vals = ["–", "No opportunities in selected period", " ", " ", "$0"]
+            for j, v in enumerate(vals):
+                setc(tb15.cell(1, j), str(v))
+        top10_sum = sum(float(o.forecast_acv_amount or 0) for o in top10_reg)
+        last_r_15 = len(tb15.rows) - 1
+        setc(tb15.cell(last_r_15, 0), "Top 10 Total" if len(opps) > 10 else "Total", fill="keep")
+        for c_empty in (1, 2, 3):
+            setc(tb15.cell(last_r_15, c_empty), " ", fill="keep")
+        setc(tb15.cell(last_r_15, 4), money(top10_sum), fill="keep")
+
+    # 7. Business Unit – Opportunities & Approval Status (template index 14, only BUs KAM has)
+    s_bu_aps = slides_list[14]
+    sub_14 = find(s_bu_aps, "Data as of")
+    if sub_14:
+        set_text(
+            sub_14[0],
+            f"Data as of {fmt_date}   |   Count of opportunities by Business Unit; Blank = no approval status yet",
+        )
+    tb_14_list = find(s_bu_aps, "BU approval table")
+    if tb_14_list:
+        tb14 = tb_14_list[0].table
+        bu_rows = sorted(
+            [r for r in bu_aps.get("as_in_excel_rows", []) if int(r.get("total_count", 0) or 0) > 0],
+            key=lambda r: str(r.get("business_unit", "")).lower(),
+        )
+        bu_total = bu_aps.get("total", {})
+        target_rows_14 = max(1, len(bu_rows)) + 2
+        adjust_table_rows(tb14, target_rows_14)
+        if bu_rows:
+            for idx, r in enumerate(bu_rows):
+                vals = [
+                    r.get("business_unit"),
+                    f"{r.get('total_count', 0):,}",
+                    str(r.get("approved_count", 0)) if r.get("approved_count", 0) > 0 else "–",
+                    str(r.get("approved_2nd_count", 0)) if r.get("approved_2nd_count", 0) > 0 else "–",
+                    str(r.get("pending_count", 0)) if r.get("pending_count", 0) > 0 else "–",
+                    str(r.get("blank_count", 0)) if r.get("blank_count", 0) > 0 else "–",
+                    str(r.get("rejected_count", 0)) if r.get("rejected_count", 0) > 0 else "–",
+                ]
+                for j, v in enumerate(vals):
+                    setc(tb14.cell(idx + 1, j), str(v))
+        else:
+            for j, v in enumerate(["No business units in period", "0", "–", "–", "–", "–", "–"]):
+                setc(tb14.cell(1, j), v)
+
+        last_r_14 = len(tb14.rows) - 1
+        tot_vals = [
+            "Total",
+            f"{bu_total.get('total_count', 0):,}",
+            f"{bu_total.get('approved_count', 0):,}",
+            f"{bu_total.get('approved_2nd_count', 0):,}",
+            f"{bu_total.get('pending_count', 0):,}",
+            f"{bu_total.get('blank_count', 0):,}",
+            f"{bu_total.get('rejected_count', 0):,}",
+        ]
+        for j, v in enumerate(tot_vals):
+            setc(tb14.cell(last_r_14, j), str(v))
+
+    # 8. Top 10 by Business Unit across KAM's deals (repurpose Slide 16's 5-column table)
+    s_top_bu = slides_list[16]
+    if s_top_bu.shapes.title is not None:
+        set_text(s_top_bu.shapes.title, "Top 10 by Business Unit")
+    sub_16 = find(s_top_bu, "Data as of")
+    top10_bu = sorted(
+        opps,
+        key=lambda o: (
+            -float(o.forecast_acv_amount or 0),
+            rb_order.get(str(o.opportunity_id_18 or "").strip(), 999999),
+        ),
+    )[:10]
+    if sub_16:
+        count_txt_bu = (
+            f"Showing top {len(top10_bu)} of {len(opps):,} opportunities (${tot_acv/1e6:,.2f}M total)"
+            if len(opps) > 10
+            else f"{len(opps):,} opportunities (${tot_acv/1e6:,.2f}M) across business units"
+        )
+        period_seg = "All periods" if is_all_periods else f"Period: {data_slice}"
+        set_text(sub_16[0], f"Data as of {fmt_date}   |   {period_seg}   |   {count_txt_bu}")
+    tb_16_list = find(s_top_bu, "Top 10 by BU table")
+    if tb_16_list:
+        tb16 = tb_16_list[0].table
+        setc(tb16.cell(0, 1), "Business Unit", fill="keep")
+        target_rows_16 = max(1, len(top10_bu)) + 2
+        adjust_table_rows(tb16, target_rows_16)
+        if top10_bu:
+            for i, o in enumerate(top10_bu):
+                bu_lbl = (getattr(o, "business_unit_primary", None) or "Unassigned").strip() or "Unassigned"
+                vals = [
+                    i + 1,
+                    bu_lbl,
+                    o.opportunity_id_18 or "",
+                    o.opportunity_name or "",
+                    money(o.forecast_acv_amount),
+                ]
+                for j, v in enumerate(vals):
+                    setc(tb16.cell(i + 1, j), str(v))
+        else:
+            for j, v in enumerate(["–", "No opportunities in selected period", " ", " ", "$0"]):
+                setc(tb16.cell(1, j), v)
+        top10_bu_sum = sum(float(o.forecast_acv_amount or 0) for o in top10_bu)
+        last_r_16 = len(tb16.rows) - 1
+        setc(tb16.cell(last_r_16, 0), "Top 10 Total" if len(opps) > 10 else "Total", fill="keep")
+        for c_empty in (1, 2, 3):
+            setc(tb16.cell(last_r_16, c_empty), " ", fill="keep")
+        setc(tb16.cell(last_r_16, 4), money(top10_bu_sum), fill="keep")
+
+    # Keep only the 7 or 8 KAM slides in exact requested order and drop all unused template slides
+    keep_indices = [0, 1, 2, 3]
+    if has_movers:
+        keep_indices.append(4)
+    keep_indices.extend([15, 14, 16])
+
+    sldIdLst = prs.slides._sldIdLst
+    all_sldIds = list(sldIdLst)
+    keep_set = set(keep_indices)
+    for idx, sldId in enumerate(all_sldIds):
+        sldIdLst.remove(sldId)
+        if idx not in keep_set:
+            prs.part.drop_rel(sldId.rId)
+    for idx in keep_indices:
+        sldIdLst.append(all_sldIds[idx])
+
+    footer_text = f"{owner_label}   |   As of {fmt_date}" if is_all_periods else f"Period: {data_slice}   |   {owner_label}   |   As of {fmt_date}"
+    for s in prs.slides:
+        _add_kam_period_footer(s, prs, footer_text)
+
+
 class PptxExportService:
     def __init__(self, db: Session):
         self.db = db
@@ -197,21 +421,24 @@ class PptxExportService:
         business_units: list[str] | None = None,
         forecast_categories: list[str] | None = None,
         approval_statuses: list[str] | None = None,
+        user_context: UserContext | None = None,
     ) -> tuple[io.BytesIO, str]:
+        eff_ctx = user_context or ADMIN_CONTEXT
+        is_kam = bool(getattr(eff_ctx, "is_kam", False))
         # 1. Resolve active snapshot
-        snap = self.analytics_svc._resolve_snapshot(ADMIN_CONTEXT, snapshot_id)
+        snap = self.analytics_svc._resolve_snapshot(eff_ctx, snapshot_id)
         if not snap:
             raise ValueError("No active or specified snapshot found in database.")
 
         # 2. Resolve comparison snapshot (yesterday by default)
         comp_snap = None
         if compare_to:
-            comp_snap = self.analytics_svc.get_snapshot_by_id(ADMIN_CONTEXT, compare_to)
+            comp_snap = self.analytics_svc.get_snapshot_by_id(eff_ctx, compare_to)
             if not comp_snap:
                 # Try date lookup
                 try:
                     d = date.fromisoformat(compare_to)
-                    comp_snap = self.analytics_svc.get_snapshot_by_date(ADMIN_CONTEXT, d)
+                    comp_snap = self.analytics_svc.get_snapshot_by_date(eff_ctx, d)
                 except Exception:
                     pass
         if not comp_snap:
@@ -227,7 +454,7 @@ class PptxExportService:
         prs = Presentation(str(template_path))
         fmt_date = snap.snapshot_date.strftime("%d-%b-%Y")
 
-        # Resolve unified Scope and FilterSpec
+        # Resolve unified Scope and FilterSpec (enforces KAM ownership when is_kam)
         eff_sales_types = ["Renewals"] if scope == "renewals" else ["all"]
         fs = FilterSpec(
             sales_types=eff_sales_types,
@@ -238,10 +465,15 @@ class PptxExportService:
             business_units=business_units,
             forecast_categories=forecast_categories,
             approval_statuses=approval_statuses,
+            allowed_owners=list(eff_ctx.all_owner_names) if is_kam else None,
+            user_context=eff_ctx,
         )
         res = ScopeService.resolve(fs, snapshot=snap, as_of_date=snap.snapshot_date, db=self.db)
         target_fp = res.resolved_quarter or ScopeService.quarter_of(snap.snapshot_date)
         data_slice = res.data_slice or ScopeService.quarter_label(target_fp)
+        is_all_periods = is_kam and (fs.period or "").strip().lower() in ("all", "all_open", "all_open_deals", "all_periods", "all open deals", "all periods")
+        is_fy_period = is_kam and bool(re.match(r"^FY\d{4}$", (fs.period or "").strip(), re.IGNORECASE))
+        kam_period_label = "All periods" if is_all_periods else ((fs.period or "").strip().upper() if is_fy_period else target_fp)
         parts = target_fp.split("-")
         q_short = parts[0] if len(parts) > 0 else "Q4"
         fy_label = ScopeService.quarter_label(target_fp)
@@ -261,7 +493,7 @@ class PptxExportService:
         opps = analytics_cache.query_scoped_lite(self.db, snap.id, res.conditions)
 
         fs_analytics = self.analytics_svc.get_forecast_summary(
-            ADMIN_CONTEXT, snapshot_id=snap.id, compare_to=comp_snap.id if comp_snap else None,
+            eff_ctx, snapshot_id=snap.id, compare_to=comp_snap.id if comp_snap else None,
             scope=scope, include_deleted_lost=include_deleted_lost,
         )
         by_cell = fs_analytics.get("by_cell", {})
@@ -270,37 +502,41 @@ class PptxExportService:
 
         ov_svc = V2OverviewService(self.db)
         ov_summary = ov_svc.get_summary(
-            ADMIN_CONTEXT,
+            eff_ctx,
             as_of=snap.snapshot_date.isoformat(),
             filter_spec=fs,
         )
 
         approval_scope = target_fp if scope == "renewals" else scope
+        kam_fs = fs if is_kam else None
         aps = self.analytics_svc.get_approval_status(
-            ADMIN_CONTEXT, snapshot_id=snap.id, compare_to=comp_snap.id if comp_snap else None,
-            scope=approval_scope, include_deleted_lost=include_deleted_lost,
+            eff_ctx, snapshot_id=snap.id, compare_to=comp_snap.id if comp_snap else None,
+            scope=approval_scope, include_deleted_lost=include_deleted_lost, filter_spec=kam_fs,
         )
         bu_aps = self.analytics_svc.get_approval_by_bu(
-            ADMIN_CONTEXT, snapshot_id=snap.id, mode="as_in_excel",
-            scope=approval_scope, include_deleted_lost=include_deleted_lost,
+            eff_ctx, snapshot_id=snap.id, mode="as_in_excel",
+            scope=approval_scope, include_deleted_lost=include_deleted_lost, filter_spec=kam_fs,
         )
         blank_row = next(
             (r for r in aps.get("rows", []) if str(r.get("approval_status", "")).strip().lower() in ("blank", "not submitted")),
             {},
         )
-        notice_cfg = SettingsService.get_not_submitted_notice(
-            self.db,
-            website_count=int(blank_row.get("count", 0) or 0),
-            website_acv=float(blank_row.get("acv", 0.0) or 0.0),
-        )
-        not_submitted_note = notice_cfg.get("active_text") if notice_cfg.get("enabled") else None
+        if is_kam:
+            not_submitted_note = None
+        else:
+            notice_cfg = SettingsService.get_not_submitted_notice(
+                self.db,
+                website_count=int(blank_row.get("count", 0) or 0),
+                website_acv=float(blank_row.get("acv", 0.0) or 0.0),
+            )
+            not_submitted_note = notice_cfg.get("active_text") if notice_cfg.get("enabled") else None
 
         comp_data = {}
         if comp_snap:
             comp_scope = target_fp if scope == "renewals" else scope
             comp_data = self.analytics_svc.get_comparison(
-                ADMIN_CONTEXT, comp_snap.snapshot_date, snap.snapshot_date,
-                scope=comp_scope, include_deleted_lost=include_deleted_lost,
+                eff_ctx, comp_snap.snapshot_date, snap.snapshot_date,
+                scope=comp_scope, include_deleted_lost=include_deleted_lost, filter_spec=kam_fs,
             )
 
         # Load Excel tie-break row order if reference workbook exists
@@ -352,7 +588,11 @@ class PptxExportService:
             # ---------------------------------------------------------
             if t.startswith("Renewals Summary"):
                 if s.shapes.title is not None:
-                    set_text(s.shapes.title, f"Renewals Summary – Expiry {q_short}")
+                    if is_kam:
+                        kam_s2_title = "Renewals Summary – All periods" if is_all_periods else f"Renewals Summary – Close period {data_slice}"
+                        set_text(s.shapes.title, kam_s2_title)
+                    else:
+                        set_text(s.shapes.title, f"Renewals Summary – Expiry {q_short}")
                 if sub:
                     set_text(
                         sub[0],
@@ -368,12 +608,14 @@ class PptxExportService:
                         ov_dy = ov_tot.get("delta_yesterday", {}) or {}
                         ov_dlw = ov_tot.get("delta_lastweek", {}) or {}
 
-                        cat_keys = ["Commit", "Best Case", "Pipeline", "Blank"]
-                        adjust_table_rows(tbl, 7)
+                        cat_keys = ["Closed", "Commit", "Best Case", "Pipeline", "Blank"] if is_kam else ["Commit", "Best Case", "Pipeline", "Blank"]
+                        if is_kam:
+                            setc(tbl.cell(0, 0), "Scope" if is_all_periods else "Close Period")
+                        adjust_table_rows(tbl, 3 + len(cat_keys))
 
-                        # Parent row (target_fp)
+                        # Parent row (target_fp or close period label for KAM)
                         parent_vals = [
-                            target_fp,
+                            kam_period_label if is_kam else target_fp,
                             " ",
                             money(ov_tot.get("acv", 0)),
                             str(int(ov_tot.get("count", 0))),
@@ -687,19 +929,25 @@ class PptxExportService:
                 # Movement table
                 mt_list = find(s, "Forecast movement table")
                 if mt_list:
-                    mt = mt_list[0].table
+                    mt_shape = mt_list[0]
                     movements = comp_data.get("movement", [])
-                    for r_idx in range(1, len(mt.rows)):
-                        if r_idx - 1 < len(movements):
-                            mv = movements[r_idx - 1]
-                            from_c = mv.get("from") or "(Blank)"
-                            to_c = mv.get("to") or "(Blank)"
-                            mv_text = f"{from_c} → {to_c}"
-                            setc(mt.cell(r_idx, 0), mv_text)
-                            setc(mt.cell(r_idx, 1), str(int(mv.get("count", 0))))
-                        else:
-                            setc(mt.cell(r_idx, 0), " ")
-                            setc(mt.cell(r_idx, 1), " ")
+                    if is_kam and len(movements) == 0:
+                        sp_el = mt_shape._element
+                        if sp_el.getparent() is not None:
+                            sp_el.getparent().remove(sp_el)
+                    else:
+                        mt = mt_shape.table
+                        for r_idx in range(1, len(mt.rows)):
+                            if r_idx - 1 < len(movements):
+                                mv = movements[r_idx - 1]
+                                from_c = mv.get("from") or "(Blank)"
+                                to_c = mv.get("to") or "(Blank)"
+                                mv_text = f"{from_c} → {to_c}"
+                                setc(mt.cell(r_idx, 0), mv_text)
+                                setc(mt.cell(r_idx, 1), str(int(mv.get("count", 0))))
+                            else:
+                                setc(mt.cell(r_idx, 0), " ")
+                                setc(mt.cell(r_idx, 1), " ")
 
             # ---------------------------------------------------------
             # Slide 5: Top 10 Forecast ACV Changes vs Yesterday
@@ -727,9 +975,9 @@ class PptxExportService:
                             setc(tb.cell(i + 1, j), str(v))
 
             # ---------------------------------------------------------
-            # Slide 6..14: Top 10 Opportunities – <Region>
+            # Slide 6..14: Top 10 Opportunities – <Region> (Management only)
             # ---------------------------------------------------------
-            elif t.startswith("Top 10 Opportunities –"):
+            elif not is_kam and t.startswith("Top 10 Opportunities –"):
                 reg = t.split("–", 1)[1].strip()
                 reg_opps = [o for o in opps if o.sub_region == reg]
                 reg_acv = sum(float(o.forecast_acv_amount or 0) for o in reg_opps)
@@ -782,9 +1030,9 @@ class PptxExportService:
                         setc(tb.cell(11, 3), money(top10_sum))
 
             # ---------------------------------------------------------
-            # Slide 15: Business Unit – Opportunities & Approval Status
+            # Slide 15: Business Unit – Opportunities & Approval Status (Management only)
             # ---------------------------------------------------------
-            elif t.startswith("Business Unit –"):
+            elif not is_kam and t.startswith("Business Unit –"):
                 if sub:
                     set_text(
                         sub[0],
@@ -835,9 +1083,9 @@ class PptxExportService:
                     _add_slide_notice(s, prs, not_submitted_note)
 
             # ---------------------------------------------------------
-            # Slide 16..24: Top 10 by Business Unit – <Region>
+            # Slide 16..24: Top 10 by Business Unit – <Region> (Management only)
             # ---------------------------------------------------------
-            elif t.startswith("Top 10 by Business Unit –"):
+            elif not is_kam and t.startswith("Top 10 by Business Unit –"):
                 reg = t.split("–", 1)[1].strip()
                 reg_opps = [o for o in opps if o.sub_region == reg]
 
@@ -906,6 +1154,21 @@ class PptxExportService:
                                 setc(tb.cell(i + 1, j), str(v))
                         top10_bu_sum = sum(float(o.forecast_acv_amount or 0) for o in top10_bu)
                         setc(tb.cell(11, 4), money(top10_bu_sum))
+
+        if is_kam:
+            owner_label = getattr(eff_ctx, "display_name", None) or getattr(eff_ctx, "owner_name", None) or "KAM"
+            _apply_kam_pptx_deck(
+                prs=prs,
+                owner_label=owner_label,
+                data_slice=data_slice,
+                fmt_date=fmt_date,
+                opps=opps,
+                bu_aps=bu_aps,
+                comp_data=comp_data,
+                ra_order=ra_order,
+                rb_order=rb_order,
+                is_all_periods=is_all_periods,
+            )
 
         # Final sweep to ensure dynamic labels: replace hardcoded "Expiry Q3", template placeholders, and dates
         replacements = [

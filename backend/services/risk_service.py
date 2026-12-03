@@ -14,6 +14,7 @@ from backend.models.opportunity import Opportunity
 from backend.models.snapshot import UploadSnapshot
 from backend.models.change_log import ChangeLog
 from backend.services.context import UserContext, ADMIN_CONTEXT
+from backend.utils.formatters import format_months_delayed
 
 
 class RiskService:
@@ -92,15 +93,17 @@ class RiskService:
 
         # 2. Months Delayed (0-20 pts)
         delayed = float(opp.months_delayed or 0.0)
+        # Old decimal-only string commented out (now uses shared human formatter: days under 1mo, "1 month", or 1-dec months):
+        # d_desc = f"... ({delayed:.1f} months delayed)"
         if delayed > 6.0:
             d_pts = 20
-            d_desc = f"Severe schedule delay ({delayed:.1f} months delayed)"
+            d_desc = f"Severe schedule delay ({format_months_delayed(delayed)} delayed)"
         elif delayed > 3.0:
             d_pts = 14
-            d_desc = f"Moderate schedule delay ({delayed:.1f} months delayed)"
+            d_desc = f"Moderate schedule delay ({format_months_delayed(delayed)} delayed)"
         elif delayed > 0.0:
             d_pts = 8
-            d_desc = f"Minor schedule delay ({delayed:.1f} months delayed)"
+            d_desc = f"Minor schedule delay ({format_months_delayed(delayed)} delayed)"
         else:
             d_pts = 0
             d_desc = "On schedule (no months delayed)"

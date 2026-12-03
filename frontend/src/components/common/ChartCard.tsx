@@ -14,7 +14,7 @@ export interface ChartDatum {
   benchmark?: number
   gap?: number
   onClick?: () => void
-  series?: { name: string; value: number; color?: string; formattedValue?: string }[]
+  series?: { name: string; value: number; percentage?: number; color?: string; formattedValue?: string; count?: number; onClick?: () => void }[]
 }
 
 export interface ChartCardProps {
@@ -27,10 +27,125 @@ export interface ChartCardProps {
   total?: number
   benchmark?: number
   benchmarkLabel?: string
+  scaleByPercentage?: boolean
+  legend?: { label: string; color: string }[]
   action?: React.ReactNode
   footer?: React.ReactNode
   className?: string
   emptyText?: string
+}
+
+export interface DonutSvgProps {
+  data: ChartDatum[]
+  total: number
+  formattedTotal?: string
+  totalCount?: number
+  defaultColor?: string
+  hoveredSlice: number | null
+  onHoverSlice: (idx: number | null) => void
+  sizeClass?: string
+}
+
+export function DonutSvg({
+  data,
+  total,
+  formattedTotal,
+  totalCount,
+  defaultColor = '#00A3AD',
+  hoveredSlice,
+  onHoverSlice,
+  sizeClass = 'w-36 h-36 sm:w-44 sm:h-44 2xl:w-48 2xl:h-48',
+}: DonutSvgProps) {
+  const hovered = hoveredSlice !== null ? data[hoveredSlice] : null
+  const hoveredPct = hovered
+    ? hovered.percentage ?? (total > 0 ? (hovered.value / total) * 100 : 0)
+    : 0
+
+  return (
+    <div className={clsx('relative shrink-0 mx-auto overflow-visible', sizeClass)}>
+      <svg className="w-full h-full -rotate-90 overflow-visible" viewBox="-8 -8 116 116" aria-label="ACV share donut chart">
+        {data.length === 0 || total <= 0 ? (
+          <circle
+            cx="50"
+            cy="50"
+            r="40"
+            fill="none"
+            stroke="var(--border)"
+            strokeWidth="16"
+          />
+        ) : (() => {
+          let cumulative = 0
+          return data.map((d, idx) => {
+            const pct = d.percentage ?? (total > 0 ? (d.value / total) * 100 : 0)
+            if (pct <= 0) return null
+            const strokeDasharray = `${pct * 2.512} ${251.2}`
+            const strokeDashoffset = `-${cumulative * 2.512}`
+            cumulative += pct
+            const isHovered = hoveredSlice === idx
+            return (
+              <circle
+                key={d.label}
+                cx="50"
+                cy="50"
+                r="40"
+                fill="none"
+                stroke={d.color || defaultColor}
+                strokeWidth={isHovered ? '20' : '16'}
+                strokeDasharray={strokeDasharray}
+                strokeDashoffset={strokeDashoffset}
+                opacity={hoveredSlice === null || isHovered ? 1 : 0.45}
+                className={clsx('transition-all duration-200', d.onClick ? 'cursor-pointer' : 'cursor-default')}
+                style={{ pointerEvents: 'stroke' }}
+                onClick={(e) => {
+                  if (d.onClick) {
+                    e.stopPropagation()
+                    d.onClick()
+                  }
+                }}
+                onMouseEnter={() => onHoverSlice(idx)}
+                onMouseLeave={() => onHoverSlice(null)}
+              >
+                <title>
+                  {d.dealsCount !== undefined
+                    ? `${d.label}: ${d.dealsCount} ${d.dealsCount === 1 ? 'deal' : 'deals'} · ${d.formattedValue ?? acvM(d.value)} (${pct.toFixed(1)}%)`
+                    : `${d.label}: ${d.formattedValue ?? acvM(d.value)} (${pct.toFixed(1)}%)`}
+                </title>
+              </circle>
+            )
+          })
+        })()}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-2">
+        {hovered ? (
+          <>
+            <span className="text-[11px] uppercase font-bold text-[#00A3AD] tracking-wider truncate max-w-[100px]" title={hovered.label}>
+              {hovered.label}
+            </span>
+            <span className="text-sm font-black text-[var(--text-primary)] tabular-nums truncate max-w-[100px]">
+              {hovered.formattedValue ?? acvM(hovered.value)}
+            </span>
+            <span className="text-xs text-[var(--text-muted)] font-semibold tabular-nums">
+              {hovered.dealsCount !== undefined
+                ? `${hovered.dealsCount} ${hovered.dealsCount === 1 ? 'deal' : 'deals'} · ${hoveredPct.toFixed(1)}%`
+                : `${hoveredPct.toFixed(1)}%`}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="text-[11px] uppercase font-bold text-[var(--text-muted)] tracking-wider">Total</span>
+            <span className="text-sm sm:text-base font-black text-[var(--text-primary)] tabular-nums truncate max-w-[105px]" title={String(total)}>
+              {formattedTotal ?? acvM(total)}
+            </span>
+            {totalCount !== undefined && (
+              <span className="text-xs text-[var(--text-muted)] font-semibold tabular-nums">
+                {totalCount} {totalCount === 1 ? 'deal' : 'deals'}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -47,6 +162,8 @@ export default function ChartCard({
   total,
   benchmark,
   benchmarkLabel,
+  scaleByPercentage = false,
+  legend,
   action,
   footer,
   className = '',
@@ -76,7 +193,19 @@ export default function ChartCard({
               <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">{subtitle}</p>
             )}
           </div>
-          {action && <div className="shrink-0">{action}</div>}
+          <div className="flex items-center gap-3 shrink-0 flex-wrap justify-end">
+            {legend && legend.length > 0 && (
+              <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
+                {legend.map((l) => (
+                  <span key={l.label} className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm inline-block border border-black/10" style={{ backgroundColor: l.color }} />
+                    <span>{l.label}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+            {action && <div className="shrink-0">{action}</div>}
+          </div>
         </div>
 
         {/* Content */}
@@ -124,7 +253,7 @@ export default function ChartCard({
           </div>
         ) : (
         <div className="relative flex-1 min-h-[200px] w-full min-w-0 my-1">
-          <div className="absolute inset-0 w-full h-full flex flex-col justify-start overflow-hidden">
+          <div className={clsx('absolute inset-0 w-full h-full flex flex-col justify-start', type === 'donut' ? 'overflow-visible' : 'overflow-hidden')}>
             {type === 'vertical-bars' ? (
             <div className="flex-1 flex flex-col h-full min-h-0 pt-1 pb-0.5 overflow-hidden">
               {(() => {
@@ -142,9 +271,16 @@ export default function ChartCard({
                       </div>
 
                       {data.map((d) => {
-                        const heightPct = Math.max(8, (d.value / maxVal) * 100)
+                        const rawPct = scaleByPercentage && d.percentage != null
+                          ? Math.min(100, Math.max(0, d.percentage))
+                          : (d.value / maxVal) * 100
+                        const heightPct = scaleByPercentage
+                          ? (rawPct > 0 ? Math.max(2, rawPct) : 0)
+                          : Math.max(8, rawPct)
                         const barColor = d.color || toneDef.hex
                         const isPctInValue = d.formattedValue?.includes('%')
+                        const hasSegments = Array.isArray(d.series) && d.series.length > 0
+                        const segTotal = hasSegments ? d.series!.reduce((acc, s) => acc + Math.max(0, s.value || 0), 0) : 0
                         return (
                           <div
                             key={d.label}
@@ -166,19 +302,56 @@ export default function ChartCard({
                               )}
                             </div>
 
-                            {/* Bar pillar with subtle background track */}
-                            <div className="w-full max-w-[50px] h-full flex items-end justify-center rounded-t-lg bg-slate-100/90 dark:bg-slate-800/60 p-0.5 transition-colors group-hover:bg-slate-200/90 dark:group-hover:bg-slate-700/60">
-                              <div
-                                className="w-full rounded-t-md transition-all duration-300 shadow-xs relative overflow-hidden group-hover:brightness-105"
-                                style={{
-                                  height: `${heightPct}%`,
-                                  backgroundColor: barColor,
-                                  backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.08), rgba(255,255,255,0.18))',
-                                }}
-                              >
-                                {/* Subtle top gleam highlight */}
-                                <div className="absolute top-0 inset-x-0 h-[2px] bg-white/50" />
-                              </div>
+                            {/* Bar pillar with subtle background track (represents 0-100% capacity in percentage mode) */}
+                            <div
+                              className="w-full max-w-[50px] h-full flex items-end justify-center rounded-t-lg bg-slate-100/90 dark:bg-slate-800/60 p-0.5 transition-colors group-hover:bg-slate-200/90 dark:group-hover:bg-slate-700/60 border border-slate-200/70 dark:border-slate-700/50"
+                              title={scaleByPercentage ? `${d.label}: ${d.formattedValue ?? ''} covered (track shows 0–100% of total BU ACV)` : undefined}
+                            >
+                              {heightPct > 0 && (
+                                hasSegments ? (
+                                  <div
+                                    className="w-full rounded-t-md transition-all duration-300 shadow-xs relative overflow-hidden flex flex-col-reverse"
+                                    style={{ height: `${heightPct}%` }}
+                                  >
+                                    {d.series!.map((seg) => {
+                                      const segSharePct = segTotal > 0 ? (Math.max(0, seg.value || 0) / segTotal) * 100 : 0
+                                      if (segSharePct <= 0) return null
+                                      return (
+                                        <div
+                                          key={seg.name}
+                                          onClick={(e) => {
+                                            if (seg.onClick) {
+                                              e.stopPropagation()
+                                              seg.onClick()
+                                            }
+                                          }}
+                                          className={clsx(
+                                            'w-full transition-all duration-200 hover:brightness-110 relative',
+                                            seg.onClick && 'cursor-pointer'
+                                          )}
+                                          style={{
+                                            height: `${segSharePct}%`,
+                                            backgroundColor: seg.color || barColor,
+                                          }}
+                                          title={`${d.label} · ${seg.name}${seg.count != null ? ` (${seg.count} ${seg.count === 1 ? 'deal' : 'deals'})` : ''}: ${seg.formattedValue ?? seg.value}`}
+                                        />
+                                      )
+                                    })}
+                                  </div>
+                                ) : (
+                                  <div
+                                    className="w-full rounded-t-md transition-all duration-300 shadow-xs relative overflow-hidden group-hover:brightness-105"
+                                    style={{
+                                      height: `${heightPct}%`,
+                                      backgroundColor: barColor,
+                                      backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.08), rgba(255,255,255,0.18))',
+                                    }}
+                                  >
+                                    {/* Subtle top gleam highlight */}
+                                    <div className="absolute top-0 inset-x-0 h-[2px] bg-white/50" />
+                                  </div>
+                                )
+                              )}
                             </div>
                           </div>
                         )
@@ -499,70 +672,16 @@ export default function ChartCard({
               })()}
             </div>
           ) : type === 'donut' ? (
-            <div className="flex-1 flex flex-col items-center justify-between gap-3 p-1 min-h-0 overflow-hidden">
+            <div className="flex-1 flex flex-col items-center justify-between gap-3 p-1 min-h-0 overflow-visible">
               {/* Donut SVG - Interactive hover & click slices */}
               <div className="flex-1 min-h-[150px] max-h-[230px] w-full flex items-center justify-center">
-              <div className="relative w-36 h-36 sm:w-44 sm:h-44 2xl:w-48 2xl:h-48 shrink-0 mx-auto">
-                <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-                  {(() => {
-                    let cumulative = 0
-                    return data.map((d, idx) => {
-                      const pct = d.percentage ?? (calculatedTotal > 0 ? (d.value / calculatedTotal) * 100 : 0)
-                      if (pct <= 0) return null
-                      const strokeDasharray = `${pct * 2.512} ${251.2}`
-                      const strokeDashoffset = `-${cumulative * 2.512}`
-                      cumulative += pct
-                      const isHovered = hoveredSlice === idx
-                      return (
-                        <circle
-                          key={d.label}
-                          cx="50"
-                          cy="50"
-                          r="40"
-                          fill="none"
-                          stroke={d.color || toneDef.hex}
-                          strokeWidth={isHovered ? "20" : "16"}
-                          strokeDasharray={strokeDasharray}
-                          strokeDashoffset={strokeDashoffset}
-                          opacity={hoveredSlice === null || isHovered ? 1 : 0.45}
-                          className="transition-all duration-200 cursor-pointer"
-                          style={{ pointerEvents: 'stroke' }}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            if (d.onClick) d.onClick()
-                          }}
-                          onMouseEnter={() => setHoveredSlice(idx)}
-                          onMouseLeave={() => setHoveredSlice(null)}
-                        >
-                          <title>{`${d.label}: ${d.formattedValue ?? acvM(d.value)} (${pct.toFixed(1)}%)`}</title>
-                        </circle>
-                      )
-                    })
-                  })()}
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-1">
-                  {hoveredSlice !== null && data[hoveredSlice] ? (
-                    <>
-                      <span className="text-xs uppercase font-bold text-[#00A3AD] tracking-wider truncate max-w-[95px]" title={data[hoveredSlice].label}>
-                        {data[hoveredSlice].label}
-                      </span>
-                      <span className="text-sm font-black text-[var(--text-primary)] tabular-nums truncate max-w-[95px]">
-                        {data[hoveredSlice].formattedValue ?? acvM(data[hoveredSlice].value)}
-                      </span>
-                      <span className="text-xs text-[var(--text-muted)] font-semibold">
-                        {(data[hoveredSlice].percentage ?? (calculatedTotal > 0 ? (data[hoveredSlice].value / calculatedTotal) * 100 : 0)).toFixed(1)}%
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-xs uppercase font-bold text-[var(--text-muted)] tracking-wider">Total</span>
-                      <span className="text-sm font-black text-[var(--text-primary)] tabular-nums truncate max-w-[95px]" title={String(total != null ? total : calculatedTotal)}>
-                        {acvM(total != null ? total : calculatedTotal)}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
+                <DonutSvg
+                  data={data}
+                  total={total != null ? total : calculatedTotal}
+                  defaultColor={toneDef.hex}
+                  hoveredSlice={hoveredSlice}
+                  onHoverSlice={setHoveredSlice}
+                />
               </div>
 
               {/* Legend directly below donut */}

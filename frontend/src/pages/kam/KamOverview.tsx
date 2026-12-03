@@ -325,7 +325,7 @@ export default function KamOverview() {
                 {deltaCompare.label}
               </span>
             ) : (
-              <span className="text-[var(--text-muted)]">n/a</span>
+              <span className="text-[var(--text-muted)]">No baseline available</span>
             )}
           </div>
           <div className="hidden sm:block h-4 w-px bg-[var(--border)]" />
@@ -336,7 +336,7 @@ export default function KamOverview() {
                 {deltaY.label || `${deltaY.acv >= 0 ? '+' : ''}${formatCurrency(deltaY.acv)} (${deltaY.count >= 0 ? '+' : ''}${deltaY.count} ${Math.abs(deltaY.count) === 1 ? 'deal' : 'deals'})`}
               </span>
             ) : (
-              <span className="text-[var(--text-muted)]">n/a</span>
+              <span className="text-[var(--text-muted)]">No baseline available</span>
             )}
           </div>
           <div className="hidden sm:block h-4 w-px bg-[var(--border)]" />
@@ -347,7 +347,7 @@ export default function KamOverview() {
                 {deltaW.label || `${deltaW.acv >= 0 ? '+' : ''}${formatCurrency(deltaW.acv)} (${deltaW.count >= 0 ? '+' : ''}${deltaW.count} ${Math.abs(deltaW.count) === 1 ? 'deal' : 'deals'})`}
               </span>
             ) : (
-              <span className="text-[var(--text-muted)]">n/a</span>
+              <span className="text-[var(--text-muted)]">No baseline available</span>
             )}
           </div>
         </div>
@@ -622,19 +622,19 @@ export default function KamOverview() {
                       {deal.account_name}
                     </td>
                     <td className="px-4 py-3">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-blue-500/10 text-blue-400">
-                        {deal.forecast_category || '—'}
+                      <span className="inline-block whitespace-nowrap px-2 py-0.5 rounded text-[11px] font-medium bg-blue-500/10 text-blue-400">
+                        {getForecastCategoryLabel(deal.forecast_category)}
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                      <span className={`inline-block whitespace-nowrap px-2 py-0.5 rounded text-[11px] font-medium ${
                         deal.approval_status === 'Approved' || deal.approval_status === 'Approved - 2nd'
                           ? 'bg-emerald-500/10 text-emerald-400'
                           : deal.approval_status === 'Pending Approval'
                           ? 'bg-amber-500/10 text-amber-400'
                           : 'bg-slate-500/10 text-slate-400'
                       }`}>
-                        {deal.approval_status || 'Not submitted'}
+                        {getApprovalStatusLabel(deal.approval_status)}
                       </span>
                     </td>
                     <td className="px-4 py-3 font-semibold text-right text-[var(--text-primary)]">

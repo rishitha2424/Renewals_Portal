@@ -5,10 +5,11 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   RefreshCw, Upload, AlertTriangle, TrendingUp, TrendingDown,
   ChevronRight, ChevronDown, X, CheckCircle2, ArrowRight, BarChart3, Users, Globe2,
-  ShieldCheck, AlertCircle, CalendarX2, FileText, Calendar, Info,
+  ShieldCheck, AlertCircle, CalendarX2, FileText, Calendar, Info, MapPin,
 } from 'lucide-react'
 import { DEFINITIONS } from '@/config/definitions'
 import { useAppStore } from '@/store/appStore'
+import { useAuthStore } from '@/store/authStore'
 import {
   getV2OverviewSummary,
   getV2OverviewMovements,
@@ -31,7 +32,8 @@ import SlippageBreakdown from '@/components/delayed/SlippageBreakdown'
 import DelayedBreakdown from '@/components/delayed/DelayedBreakdown'
 import SectionHeading from '@/components/common/SectionHeading'
 import CardRow from '@/components/common/CardRow'
-import NotSubmittedNote, { useNotSubmittedNotice } from '@/components/common/NotSubmittedNote'
+import { DonutSvg } from '@/components/common/ChartCard'
+import NotSubmittedNote, { NotSubmittedNoteEditIcon, useNotSubmittedNotice } from '@/components/common/NotSubmittedNote'
 
 // Region display order (Sections 6 & 7)
 const REGION_ORDER = [
@@ -160,6 +162,8 @@ function DealModal({ title, deals, onSelectOpp, onClose }: {
 // ─────────────────────────────────────────────────────────────────────────────
 export default function Dashboard() {
   const { snapshots = [], activeSnapshotId } = useAppStore()
+  const { currentUser } = useAuthStore()
+  const isKam = currentUser?.role === 'kam'
   const { data: notSubmittedNotice } = useNotSubmittedNotice()
   const activeSnapshot = snapshots.find((s: any) => s.id === activeSnapshotId)
   const navigate = useNavigate()
@@ -193,6 +197,7 @@ export default function Dashboard() {
   const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
   const [showDelayedDetails, setShowDelayedDetails] = useState(false)
   const [showSlippageDetails, setShowSlippageDetails] = useState(false)
+  const [hoveredCountryIdx, setHoveredCountryIdx] = useState<number | null>(null)
 
   const { globalFilters } = useAppStore()
 
@@ -241,14 +246,20 @@ export default function Dashboard() {
     setShowNeedsAttentionDetails(prev => ({ ...prev, [key]: !prev[key] }))
   }
 
+  const kamRegionsCount = isKam
+    ? (summary?.kam_region_footprint?.portfolio_region_count ?? currentUser?.kam_region_count ?? 1)
+    : 99
+  const showFullRegional = !isKam || kamRegionsCount >= 2
+
   const overviewSections = useMemo(() => {
-    return [
+    const sections = [
       { id: 'overview-portfolio', title: 'Portfolio' },
       { id: 'overview-focus-areas', title: 'Focus areas' },
-      { id: 'overview-regional-snapshot', title: 'Regional snapshot' },
+      ...(showFullRegional ? [{ id: 'overview-regional-snapshot', title: 'Regional snapshot' }] : []),
       { id: 'overview-movements', title: 'Lost / Removed' },
     ]
-  }, [])
+    return sections
+  }, [showFullRegional])
 
   if (snapshots.length === 0 && !isLoading) {
     return <PageNoSnapshotState />
@@ -339,13 +350,15 @@ export default function Dashboard() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button" onClick={() => navigate('/data-uploads')}
-            className="h-9 px-3 rounded-md border border-[var(--border)] bg-teal-500/10 hover:bg-teal-500/20 text-xs font-semibold text-teal-600 dark:text-teal-400 transition-colors inline-flex items-center gap-1.5 focus:outline-none"
-            id="overview-upload-data-btn"
-          >
-            <Upload className="w-3.5 h-3.5" /> Upload Excel
-          </button>
+          {!isKam && (
+            <button
+              type="button" onClick={() => navigate('/data-uploads')}
+              className="h-9 px-3 rounded-md border border-[var(--border)] bg-teal-500/10 hover:bg-teal-500/20 text-xs font-semibold text-teal-600 dark:text-teal-400 transition-colors inline-flex items-center gap-1.5 focus:outline-none"
+              id="overview-upload-data-btn"
+            >
+              <Upload className="w-3.5 h-3.5" /> Upload Excel
+            </button>
+          )}
           <button
             type="button" onClick={refetchAll}
             className="h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--bg-card)] hover:bg-[var(--bg-secondary)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors inline-flex items-center gap-1.5 focus:outline-none"
@@ -433,21 +446,22 @@ export default function Dashboard() {
                   { label: 'vs yesterday', delta: total.delta_yesterday, kind: 'delta_yesterday', date: summary?.yesterday_date },
                   { label: 'vs last week', delta: total.delta_lastweek, kind: 'delta_lastweek', date: summary?.lastweek_date },
                 ].map(({ label, delta, kind, date }) => {
+                  const hasBaseline = delta != null && (delta.count != null || delta.acv != null)
                   const acvVal = delta?.acv ?? 0
                   const countVal = delta?.count ?? 0
                   const isAcvNeutral = acvVal === 0
                   const isCountNeutral = countVal === 0
 
                   const acvColor = isAcvNeutral
-                    ? 'text-[var(--text-muted)]'
+                    ? 'text-[var(--text-muted)] font-semibold'
                     : acvVal > 0
-                    ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                    ? 'text-teal-700 dark:text-teal-300 font-bold'
                     : 'text-rose-600 dark:text-rose-400 font-bold'
 
                   const countColor = isCountNeutral
                     ? 'text-[var(--text-muted)]'
                     : countVal > 0
-                    ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                    ? 'text-teal-700 dark:text-teal-300 font-medium'
                     : 'text-rose-600 dark:text-rose-400 font-medium'
 
                   const acvSign = acvVal > 0 ? '+' : ''
@@ -456,26 +470,26 @@ export default function Dashboard() {
                   return (
                     <div
                       key={label}
-                      className="p-3 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] flex flex-col justify-between cursor-pointer hover:border-[var(--brand-teal)] transition-all"
-                      onClick={() => delta && openDealsQuery(`${label} Movement Deals (${delta.count ?? 0} deals · ${acvM(delta.acv ?? 0)})`, { kind })}
-                      title={`Click to view deals with changes ${label}`}
+                      className={`p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] flex flex-col justify-between transition-all ${
+                        hasBaseline ? 'cursor-pointer hover:border-[var(--brand-teal)]' : 'opacity-60 cursor-default'
+                      }`}
+                      onClick={() => hasBaseline && openDealsQuery(`Changed deals - Total Renewals ${label}`, { kind })}
+                      title={hasBaseline ? `Click to view deals with changes ${label}` : 'No baseline available'}
                     >
-                      <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] truncate">
+                      <span className="text-xs font-semibold uppercase tracking-wider truncate text-[var(--text-muted)]">
                         {label} {date ? `(${formatDate(date).split(',')[0]})` : ''}
                       </span>
-                      {delta ? (
+                      {hasBaseline ? (
                         <div className="mt-1">
-                          <div className={`text-sm sm:text-base font-bold tabular-nums flex items-center gap-1 ${acvColor}`}>
-                            {acvVal > 0 && <TrendingUp className="w-3.5 h-3.5 inline mr-0.5" />}
-                            {acvVal < 0 && <TrendingDown className="w-3.5 h-3.5 inline mr-0.5" />}
+                          <div className={`text-sm sm:text-base font-bold tabular-nums ${acvColor}`}>
                             {isAcvNeutral ? '$0' : `${acvSign}${acvM(acvVal)}`}
                           </div>
                           <div className={`text-xs tabular-nums font-medium mt-0.5 ${countColor}`}>
-                            {isCountNeutral ? '0 deals' : `${countSign}${countVal} deals`}
+                            {isCountNeutral ? '0 deals' : `${countSign}${countVal} ${Math.abs(countVal) === 1 ? 'deal' : 'deals'}`}
                           </div>
                         </div>
                       ) : (
-                        <span className="text-xs sm:text-sm text-slate-400 dark:text-slate-500 font-normal">n/a</span>
+                        <span className="text-xs sm:text-sm text-slate-400 dark:text-slate-500 font-normal mt-1">No baseline available</span>
                       )}
                     </div>
                   )
@@ -568,15 +582,23 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  {/* One-line insight (replaced by Admin Not Submitted SFDC notice when enabled) */}
+                  {/* One-line insight (replaced by Admin Not Submitted SFDC notice when enabled for non-KAM users) */}
                   <div className="pt-2.5 border-t border-[var(--border)] text-xs sm:text-sm text-[var(--text-secondary)] flex items-center gap-1.5">
-                    {notSubmittedNotice?.enabled && notSubmittedNotice?.active_text ? (
+                    {!isKam && notSubmittedNotice?.enabled && notSubmittedNotice?.active_text ? (
                       <NotSubmittedNote variant="inline" websiteCount={blankCount} websiteAcv={blankAcv} className="w-full" />
                     ) : (
                       <>
                         <Info className="w-4 h-4 text-[var(--brand-teal)] shrink-0" />
                         <span className="truncate flex-1">
-                          {topBlankReg && (topBlankReg.blank_acv || 0) > 0 ? (
+                          {isKam && !showFullRegional ? (
+                            blankCount > 0 ? (
+                              <>
+                                <strong>{blankCount}</strong> {blankCount === 1 ? 'deal' : 'deals'} ({acvM(blankAcv)}) not yet submitted for approval.
+                              </>
+                            ) : (
+                              'All active renewal proposals submitted for review.'
+                            )
+                          ) : topBlankReg && (topBlankReg.blank_acv || 0) > 0 ? (
                             <>
                               <strong>{topBlankReg.region}</strong> holds largest unsubmitted ACV: <strong>{acvM(topBlankReg.blank_acv)}</strong> ({topBlankReg.blank_count} deals).
                             </>
@@ -584,7 +606,9 @@ export default function Dashboard() {
                             'All active renewal proposals submitted for review.'
                           )}
                         </span>
-                        <NotSubmittedNote showAdminWhenDisabled className="shrink-0" />
+                        {/* Replaced "Add Not Submitted Note" text button with compact admin pencil icon:
+                        {!isKam && <NotSubmittedNote showAdminWhenDisabled className="shrink-0" />} */}
+                        {!isKam && <NotSubmittedNoteEditIcon websiteCount={blankCount} websiteAcv={blankAcv} className="shrink-0" />}
                       </>
                     )}
                   </div>
@@ -643,8 +667,9 @@ export default function Dashboard() {
                         </div>
                         <div className="text-xs tabular-nums text-[var(--text-muted)] truncate">
                           {covDeltaY != null ? (
-                            <span className={covDeltaY >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium'}>
-                              {covDeltaY >= 0 ? '+' : ''}{Number(covDeltaY).toFixed(1)} pts vs yday
+                            <span className={covDeltaY > 0 ? 'text-teal-700 dark:text-teal-300 font-semibold' : covDeltaY < 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-amber-600 dark:text-amber-400 font-semibold'}>
+                              {covDeltaY > 0 ? '↑ +' : covDeltaY < 0 ? '↓ ' : '→ '}
+                              {Number(covDeltaY).toFixed(1)} pts vs yday
                             </span>
                           ) : 'Commit + Best Case'}
                         </div>
@@ -664,20 +689,57 @@ export default function Dashboard() {
                         </div>
                       </div>
 
-                      {/* 3. Largest Region */}
-                      <div
-                        className="p-3 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] cursor-pointer hover:border-[var(--brand-teal)] transition-all flex flex-col justify-between min-h-[85px]"
-                        onClick={() => topRegion && openDealsQuery(`${topRegion.region} Deals`, { region: topRegion.region })}
-                        title={topRegion ? `Click to view ${topRegion.region} deals` : undefined}
-                      >
-                        <div className="text-xs text-[var(--text-muted)] font-semibold uppercase tracking-wider truncate">Largest Region</div>
-                        <div className="text-base font-bold text-[var(--text-primary)] truncate" title={topRegion?.region}>
-                          {topRegion?.region || '—'}
+                      {/* 3. Largest Region (or Top Country for single-region KAM) */}
+                      {isKam && !showFullRegional ? (() => {
+                        const topCountry = summary?.kam_region_footprint?.countries?.[0]
+                        const topCountryShare = total.acv > 0 && topCountry ? ((topCountry.acv / total.acv) * 100).toFixed(1) + '%' : ''
+                        const topCountryRegion = topCountry?.region || summary?.kam_region_footprint?.regions?.[0]?.region || summary?.kam_region_footprint?.portfolio_regions?.[0]
+                        return (
+                          <div
+                            role={topCountry ? 'button' : undefined}
+                            tabIndex={topCountry ? 0 : undefined}
+                            onClick={() => topCountry && openDealsQuery(
+                              `${topCountry.country} Deals (${topCountry.count} ${topCountry.count === 1 ? 'deal' : 'deals'} · ${acvM(topCountry.acv)})`,
+                              { ...(topCountryRegion ? { region: topCountryRegion } : {}), country: topCountry.country }
+                            )}
+                            onKeyDown={(e) => {
+                              if (topCountry && (e.key === 'Enter' || e.key === ' ')) {
+                                e.preventDefault()
+                                openDealsQuery(
+                                  `${topCountry.country} Deals (${topCountry.count} ${topCountry.count === 1 ? 'deal' : 'deals'} · ${acvM(topCountry.acv)})`,
+                                  { ...(topCountryRegion ? { region: topCountryRegion } : {}), country: topCountry.country }
+                                )
+                              }
+                            }}
+                            className={`p-3 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] flex flex-col justify-between min-h-[85px] transition-all ${
+                              topCountry ? 'cursor-pointer hover:border-[var(--brand-teal)]' : ''
+                            }`}
+                            title={topCountry ? `${topCountry.country}: ${topCountry.count} deals · ${acvM(topCountry.acv)} — click to view deals` : undefined}
+                          >
+                            <div className="text-xs text-[var(--text-muted)] font-semibold uppercase tracking-wider truncate">Top Country</div>
+                            <div className="text-base font-bold text-[var(--text-primary)] truncate" title={topCountry?.country}>
+                              {topCountry?.country || '—'}
+                            </div>
+                            <div className="text-xs text-[var(--text-muted)] tabular-nums truncate">
+                              {topCountry ? `${acvM(topCountry.acv)} (${topCountryShare || `${topCountry.count}d`})` : '—'}
+                            </div>
+                          </div>
+                        )
+                      })() : (
+                        <div
+                          className="p-3 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] cursor-pointer hover:border-[var(--brand-teal)] transition-all flex flex-col justify-between min-h-[85px]"
+                          onClick={() => topRegion && openDealsQuery(`${topRegion.region} Deals`, { region: topRegion.region })}
+                          title={topRegion ? `Click to view ${topRegion.region} deals` : undefined}
+                        >
+                          <div className="text-xs text-[var(--text-muted)] font-semibold uppercase tracking-wider truncate">Largest Region</div>
+                          <div className="text-base font-bold text-[var(--text-primary)] truncate" title={topRegion?.region}>
+                            {topRegion?.region || '—'}
+                          </div>
+                          <div className="text-xs text-[var(--text-muted)] tabular-nums truncate">
+                            {topRegion ? `${acvM(topRegion.total_acv)} (${topRegionShare})` : '—'}
+                          </div>
                         </div>
-                        <div className="text-xs text-[var(--text-muted)] tabular-nums truncate">
-                          {topRegion ? `${acvM(topRegion.total_acv)} (${topRegionShare})` : '—'}
-                        </div>
-                      </div>
+                      )}
 
                       {/* 4. Largest Deal */}
                       <div
@@ -721,50 +783,47 @@ export default function Dashboard() {
             return (
               <div className="p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] opacity-60 cursor-default">
                 <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</div>
-                <div className="font-bold text-sm text-slate-400 dark:text-slate-500 tabular-nums">n/a</div>
-                <div className="text-xs text-slate-400 dark:text-slate-500 font-medium">n/a</div>
+                <div className="font-bold text-xs text-slate-400 dark:text-slate-500 tabular-nums mt-0.5">
+                  {isFuture ? 'n/a' : 'No baseline available'}
+                </div>
               </div>
             )
           }
 
           const polarity = getMetricPolarity(metricOrPolarity)
-          const absCount = Math.abs(delta.count || 0)
-          const absAcv = Math.abs(delta.acv || 0)
+          const acvNum = delta.acv || 0
+          const cntNum = delta.count || 0
+          const dirVal = acvNum !== 0 ? acvNum : cntNum
+          const absCount = Math.abs(cntNum)
+          const absAcv = Math.abs(acvNum)
           const hasDeals = absCount > 0 || absAcv > 0
+          const isLastWeekBox = /last\s*week|7d/i.test(label)
 
           let acvText = '$0'
           let countText = '0 deals'
-          let acvColor = 'text-slate-400 dark:text-slate-500 font-normal'
-          let countColor = 'text-slate-400 dark:text-slate-500 font-normal'
-          let arrow = ''
+          let acvColor = 'text-[var(--text-muted)] font-semibold'
+          let countColor = 'text-[var(--text-muted)] font-normal'
 
           if (hasDeals) {
-            acvColor = getDeltaTextColor(delta.acv, polarity)
-            countColor = getDeltaTextColor(delta.count, polarity)
+            acvColor = getDeltaTextColor(acvNum !== 0 ? acvNum : dirVal, polarity)
+            countColor = getDeltaTextColor(cntNum !== 0 ? cntNum : dirVal, polarity)
 
-            const acvSign = (delta.acv || 0) > 0 ? '+' : (delta.acv || 0) < 0 ? '-' : ''
-            acvText = `${acvSign}${acvM(absAcv)}`
+            const acvSign = acvNum > 0 ? '+' : acvNum < 0 ? '-' : ''
+            acvText = acvNum === 0 ? '$0' : `${acvSign}${acvM(absAcv)}`
 
-            const cntSign = (delta.count || 0) > 0 ? '+' : (delta.count || 0) < 0 ? '-' : ''
-            countText = `${cntSign}${absCount} ${absCount === 1 ? 'deal' : 'deals'}`
-
-            if (polarity !== 'neutral') {
-              if (delta.acv > 0 || delta.count > 0) arrow = '↑ '
-              else if (delta.acv < 0 || delta.count < 0) arrow = '↓ '
-            }
+            const cntSign = cntNum > 0 ? '+' : cntNum < 0 ? '-' : ''
+            countText = cntNum === 0 ? '0 deals' : `${cntSign}${absCount} ${absCount === 1 ? 'deal' : 'deals'}`
           }
 
           return (
             <div
-              className={`p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] transition-colors ${
-                hasDeals ? 'cursor-pointer hover:border-[var(--brand-teal)]' : 'cursor-default opacity-70'
-              }`}
-              onClick={() => hasDeals && onBoxClick()}
-              title={hasDeals ? `Click to view deals changed (${drawerTitle})` : `No deals changed ${dateLabel}`}
+              className="p-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] transition-colors cursor-pointer hover:border-[var(--brand-teal)]"
+              onClick={() => onBoxClick()}
+              title={`Click to view deals changed (${drawerTitle})`}
             >
-              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</div>
-              <div className={`font-bold text-sm sm:text-base tabular-nums ${acvColor}`}>
-                {arrow}{acvText}
+              <div className="text-xs font-semibold uppercase tracking-wider truncate text-[var(--text-muted)]">{label}</div>
+              <div className={`font-bold text-sm sm:text-base tabular-nums mt-0.5 ${acvColor}`}>
+                {acvText}
               </div>
               <div className={`text-xs font-medium tabular-nums ${countColor}`}>{countText}</div>
             </div>
@@ -822,8 +881,8 @@ export default function Dashboard() {
                     </div>
 
                     <div className="pt-3 border-t border-[var(--border)] grid grid-cols-2 gap-2.5">
-                      {renderSubBox('vs yesterday', cat.delta_yesterday, yDateStr, () => openDealsQuery(`${label} Deals (vs yesterday) · ${cat.delta_yesterday?.count ?? 0} deals · ${acvM(cat.delta_yesterday?.acv ?? 0)}`, { category: catKey, kind: 'delta_yesterday' }), `${label} · vs yesterday`, catKey)}
-                      {renderSubBox('vs last week', cat.delta_lastweek, lwDateStr, () => openDealsQuery(`${label} Deals (vs last week) · ${cat.delta_lastweek?.count ?? 0} deals · ${acvM(cat.delta_lastweek?.acv ?? 0)}`, { category: catKey, kind: 'delta_lastweek' }), `${label} · vs last week`, catKey)}
+                      {renderSubBox('vs yesterday', cat.delta_yesterday, yDateStr, () => openDealsQuery(`Changed deals - ${label} vs yesterday`, { category: catKey, kind: 'delta_yesterday' }), `Changed deals - ${label} vs yesterday`, catKey)}
+                      {renderSubBox('vs last week', cat.delta_lastweek, lwDateStr, () => openDealsQuery(`Changed deals - ${label} vs last week`, { category: catKey, kind: 'delta_lastweek' }), `Changed deals - ${label} vs last week`, catKey)}
                     </div>
                   </motion.div>
                 )
@@ -831,6 +890,7 @@ export default function Dashboard() {
             </div>
 
             {/* ── Regional ACV by Forecast Category (moved into Forecast Category section above Focus areas) ── */}
+            {showFullRegional && (
             <div id="overview-regional-trend" className="card p-5 flex flex-col justify-between space-y-4 scroll-mt-24 border border-[var(--border)] shadow-xs mt-5">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <div>
@@ -842,10 +902,10 @@ export default function Dashboard() {
                     trendFcCols.includes(fc) || trendRows.some((r: any) => (r[fc.toLowerCase().replace(' ', '_') + '_acv'] ?? 0) > 0)
                   )
                   return (
-                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-3.5 text-xs sm:text-sm">
                       {legendCats.map((fc) => (
-                        <div key={fc} className="flex items-center gap-1.5">
-                          <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: FORECAST_COLORS[fc] || '#64748B' }} />
+                        <div key={fc} className="flex items-center gap-2">
+                          <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: FORECAST_COLORS[fc] || '#64748B' }} />
                           <span className="font-semibold text-[var(--text-secondary)]">{getForecastCategoryLabel(fc)}</span>
                         </div>
                       ))}
@@ -870,8 +930,8 @@ export default function Dashboard() {
                 return (
                   <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-6 items-stretch">
                     {/* Left (~57%): Narrower tight-column table */}
-                    <div className="rounded-lg border border-[var(--border)] flex flex-col justify-between overflow-hidden h-full">
-                      <table className="data-table w-full table-fixed text-sm h-full" style={{ width: '100%' }}>
+                    <div className="rounded-lg border border-[var(--border)] flex flex-col justify-between overflow-hidden">
+                      <table className="data-table w-full table-fixed text-sm" style={{ width: '100%' }}>
                         <colgroup>
                           <col style={{ width: `${regionColWidthPct}%` }} />
                           <col style={{ width: `${numericColWidthPct.toFixed(2)}%` }} />
@@ -999,6 +1059,7 @@ export default function Dashboard() {
                 )
               })()}
             </div>
+            )}
           </div>
         )
       })()}
@@ -1030,50 +1091,47 @@ export default function Dashboard() {
             return (
               <div className="p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] opacity-60 cursor-default">
                 <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</div>
-                <div className="font-bold text-sm text-slate-400 dark:text-slate-500 tabular-nums">n/a</div>
-                <div className="text-xs text-slate-400 dark:text-slate-500 font-medium">n/a</div>
+                <div className="font-bold text-xs text-slate-400 dark:text-slate-500 tabular-nums mt-0.5">
+                  {isFuture ? 'n/a' : 'No baseline available'}
+                </div>
               </div>
             )
           }
 
           const polarity = getMetricPolarity(metricOrPolarity)
-          const absCount = Math.abs(delta.count || 0)
-          const absAcv = Math.abs(delta.acv || 0)
+          const acvNum = delta.acv || 0
+          const cntNum = delta.count || 0
+          const dirVal = acvNum !== 0 ? acvNum : cntNum
+          const absCount = Math.abs(cntNum)
+          const absAcv = Math.abs(acvNum)
           const hasDeals = absCount > 0 || absAcv > 0
+          const isLastWeekBox = /last\s*week|7d/i.test(label)
 
           let acvText = '$0'
           let countText = '0 deals'
-          let acvColor = 'text-slate-400 dark:text-slate-500 font-normal'
-          let countColor = 'text-slate-400 dark:text-slate-500 font-normal'
-          let arrow = ''
+          let acvColor = 'text-[var(--text-muted)] font-semibold'
+          let countColor = 'text-[var(--text-muted)] font-normal'
 
           if (hasDeals) {
-            acvColor = getDeltaTextColor(delta.acv, polarity)
-            countColor = getDeltaTextColor(delta.count, polarity)
+            acvColor = getDeltaTextColor(acvNum !== 0 ? acvNum : dirVal, polarity)
+            countColor = getDeltaTextColor(cntNum !== 0 ? cntNum : dirVal, polarity)
 
-            const acvSign = (delta.acv || 0) > 0 ? '+' : (delta.acv || 0) < 0 ? '-' : ''
-            acvText = `${acvSign}${acvM(absAcv)}`
+            const acvSign = acvNum > 0 ? '+' : acvNum < 0 ? '-' : ''
+            acvText = acvNum === 0 ? '$0' : `${acvSign}${acvM(absAcv)}`
 
-            const cntSign = (delta.count || 0) > 0 ? '+' : (delta.count || 0) < 0 ? '-' : ''
-            countText = `${cntSign}${absCount} ${absCount === 1 ? 'deal' : 'deals'}`
-
-            if (polarity !== 'neutral') {
-              if (delta.acv > 0 || delta.count > 0) arrow = '↑ '
-              else if (delta.acv < 0 || delta.count < 0) arrow = '↓ '
-            }
+            const cntSign = cntNum > 0 ? '+' : cntNum < 0 ? '-' : ''
+            countText = cntNum === 0 ? '0 deals' : `${cntSign}${absCount} ${absCount === 1 ? 'deal' : 'deals'}`
           }
 
           return (
             <div
-              className={`p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] transition-colors ${
-                hasDeals ? 'cursor-pointer hover:border-[var(--brand-teal)]' : 'cursor-default opacity-70'
-              }`}
-              onClick={() => hasDeals && onBoxClick()}
-              title={hasDeals ? `Click to view deals changed (${drawerTitle})` : `No deals changed ${dateLabel}`}
+              className="p-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] transition-colors cursor-pointer hover:border-[var(--brand-teal)]"
+              onClick={() => onBoxClick()}
+              title={`Click to view deals changed (${drawerTitle})`}
             >
-              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</div>
-              <div className={`font-bold text-sm sm:text-base tabular-nums ${acvColor}`}>
-                {arrow}{acvText}
+              <div className="text-xs font-semibold uppercase tracking-wider truncate text-[var(--text-muted)]">{label}</div>
+              <div className={`font-bold text-sm sm:text-base tabular-nums mt-0.5 ${acvColor}`}>
+                {acvText}
               </div>
               <div className={`text-xs font-medium tabular-nums ${countColor}`}>{countText}</div>
             </div>
@@ -1087,8 +1145,8 @@ export default function Dashboard() {
         const ppMainTitle = `Proposal Pending (${ppCnt} ${ppCnt === 1 ? 'deal' : 'deals'} · ${acvM(ppAcv)})`
         const ppYDelta = ppData?.delta_yesterday
         const ppLWDelta = ppData?.delta_lastweek
-        const ppYTitle = `Proposal Pending · vs yesterday (${Math.abs(ppYDelta?.count || 0)} deals · ${acvM(Math.abs(ppYDelta?.acv || 0))})`
-        const ppLWTitle = `Proposal Pending · vs last week (${Math.abs(ppLWDelta?.count || 0)} deals · ${acvM(Math.abs(ppLWDelta?.acv || 0))})`
+        const ppYTitle = 'Changed deals - Proposal Pending vs yesterday'
+        const ppLWTitle = 'Changed deals - Proposal Pending vs last week'
 
         const delCnt = delTot?.count ?? 0
         const delAcv = delTot?.acv ?? 0
@@ -1097,8 +1155,8 @@ export default function Dashboard() {
         const delMainTitle = `Delayed Renewals (${delCnt} ${delCnt === 1 ? 'deal' : 'deals'} · ${acvM(delAcv)})`
         const delYDelta = delTot?.delayed_vs_yesterday
         const delLWDelta = delTot?.delayed_vs_lastweek
-        const delYTitle = `Delayed Renewals · vs yesterday (${Math.abs(delYDelta?.count || 0)} deals · ${acvM(Math.abs(delYDelta?.acv || 0))})`
-        const delLWTitle = `Delayed Renewals · vs last week (${Math.abs(delLWDelta?.count || 0)} deals · ${acvM(Math.abs(delLWDelta?.acv || 0))})`
+        const delYTitle = 'Changed deals - Delayed Renewals vs yesterday'
+        const delLWTitle = 'Changed deals - Delayed Renewals vs last week'
         const delSubtitle = summary?.rules?.delayed_subtitle || 'Service started before this month, not yet closed.'
 
         const slipCnt = slipTot?.count ?? 0
@@ -1108,8 +1166,8 @@ export default function Dashboard() {
         const slipMainTitle = `Slippage to 2027 (${slipCnt} ${slipCnt === 1 ? 'deal' : 'deals'} · ${acvM(slipAcv)})`
         const slipYDelta = slipTot?.delayed_vs_yesterday
         const slipLWDelta = slipTot?.delayed_vs_lastweek
-        const slipYTitle = `Slippage to 2027 · vs yesterday (${Math.abs(slipYDelta?.count || 0)} deals · ${acvM(Math.abs(slipYDelta?.acv || 0))})`
-        const slipLWTitle = `Slippage to 2027 · vs last week (${Math.abs(slipLWDelta?.count || 0)} deals · ${acvM(Math.abs(slipLWDelta?.acv || 0))})`
+        const slipYTitle = 'Changed deals - Slippage to 2027 vs yesterday'
+        const slipLWTitle = 'Changed deals - Slippage to 2027 vs last week'
         const slipSubtitle = summary?.slippage?.rule_caption || summary?.rules?.slippage_subtitle || 'Service started in prior or current year, close date in 2027.'
 
         const j1Data = summary?.jan1_renewals
@@ -1119,8 +1177,8 @@ export default function Dashboard() {
         const j1MainTitle = `Jan 1st Renewals (${j1Cnt} ${j1Cnt === 1 ? 'deal' : 'deals'} · ${acvM(j1Acv)})`
         const j1YDelta = j1Data?.delta_yesterday
         const j1LWDelta = j1Data?.delta_lastweek
-        const j1YTitle = `Jan 1st Renewals · vs yesterday (${Math.abs(j1YDelta?.count || 0)} deals · ${acvM(Math.abs(j1YDelta?.acv || 0))})`
-        const j1LWTitle = `Jan 1st Renewals · vs last week (${Math.abs(j1LWDelta?.count || 0)} deals · ${acvM(Math.abs(j1LWDelta?.acv || 0))})`
+        const j1YTitle = 'Changed deals - Jan 1st Renewals vs yesterday'
+        const j1LWTitle = 'Changed deals - Jan 1st Renewals vs last week'
 
         return (
           <section id="overview-focus-areas" className="space-y-4 scroll-mt-24">
@@ -1132,7 +1190,7 @@ export default function Dashboard() {
             {/* 4 equal, compact tiles */}
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
               {/* Tile 1: Proposal Pending */}
-              <div className="card p-5 flex flex-col justify-between gap-3" style={{ borderLeft: '4px solid #6366F1' }}>
+              <div className="card p-5 flex flex-col gap-3" style={{ borderLeft: '4px solid #6366F1' }}>
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
@@ -1157,7 +1215,7 @@ export default function Dashboard() {
                   {renderSubBox('vs last week', ppLWDelta, lwDateStr, () => openDealsQuery(ppLWTitle, { kind: 'proposal_pending', compare: 'last_week' }), ppLWTitle, 'Proposal Pending')}
                 </div>
 
-                {ppData?.top_deal && (
+                {ppData?.top_deal ? (
                   <div
                     className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-secondary)] truncate cursor-pointer hover:text-[var(--text-primary)]"
                     onClick={() => ppData.top_deal?.opportunity_id_18 && setSelectedOppId(ppData.top_deal.opportunity_id_18)}
@@ -1165,15 +1223,28 @@ export default function Dashboard() {
                   >
                     <span className="font-semibold text-[var(--text-secondary)]">Largest:</span> {ppData.top_deal.opportunity_name} · <span className="font-mono font-bold text-[var(--text-primary)]">{acvM(ppData.top_deal.acv)}</span>
                   </div>
+                ) : (
+                  <div className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-muted)] truncate">
+                    <span className="font-semibold">Largest:</span> —
+                  </div>
                 )}
               </div>
 
               {/* Tile 2: Delayed Renewals */}
-              <div className="card p-5 flex flex-col justify-between gap-3" style={{ borderLeft: '4px solid #F43F5E' }}>
+              <div className="card p-5 flex flex-col gap-3" style={{ borderLeft: '4px solid #F43F5E' }}>
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-sm font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider">
-                      Delayed Renewals
+                    <span className="inline-flex items-center gap-1.5 text-sm font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider">
+                      <span>Delayed Renewals</span>
+                      {isKam && (
+                        <span
+                          className="inline-flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-help"
+                          title="Rule: service started before this month and the deal is not yet closed (includes deals whose close date is still in the future)."
+                          aria-label="Delayed renewals rule explanation"
+                        >
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      )}
                     </span>
                     <Pill color="rose">{delIsNA ? 'n/a' : `${delCnt} deals`}</Pill>
                   </div>
@@ -1196,7 +1267,13 @@ export default function Dashboard() {
 
                 {(() => {
                   const delTop = delRenewals?.top_deal || summary?.top_deals?.[0] || summary?.delayed_renewals?.top_deal
-                  if (!delTop) return null
+                  if (!delTop) {
+                    return (
+                      <div className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-muted)] truncate">
+                        <span className="font-semibold">Largest:</span> —
+                      </div>
+                    )
+                  }
                   return (
                     <div
                       className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-secondary)] truncate cursor-pointer hover:text-[var(--text-primary)]"
@@ -1211,7 +1288,7 @@ export default function Dashboard() {
                 <button
                   type="button"
                   onClick={() => setShowDelayedDetails(!showDelayedDetails)}
-                  className="pt-2 border-t border-[var(--border-subtle)] text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 hover:underline flex items-center justify-between w-full"
+                  className="mt-auto pt-2 border-t border-[var(--border-subtle)] text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 hover:underline flex items-center justify-between w-full"
                 >
                   <span>{showDelayedDetails ? 'Hide details' : 'Show details'}</span>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showDelayedDetails ? 'rotate-180' : ''}`} />
@@ -1219,7 +1296,7 @@ export default function Dashboard() {
               </div>
 
               {/* Tile 3: Slippage */}
-              <div className="card p-5 flex flex-col justify-between gap-3" style={{ borderLeft: '4px solid #F59E0B' }}>
+              <div className="card p-5 flex flex-col gap-3" style={{ borderLeft: '4px solid #F59E0B' }}>
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <span className="text-sm font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
@@ -1246,7 +1323,13 @@ export default function Dashboard() {
 
                 {(() => {
                   const slipTop = summary?.slippage?.top_deal || slippageSec?.top_deal
-                  if (!slipTop) return null
+                  if (!slipTop) {
+                    return (
+                      <div className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-muted)] truncate">
+                        <span className="font-semibold">Largest:</span> —
+                      </div>
+                    )
+                  }
                   return (
                     <div
                       className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-secondary)] truncate cursor-pointer hover:text-[var(--text-primary)]"
@@ -1261,7 +1344,7 @@ export default function Dashboard() {
                 <button
                   type="button"
                   onClick={() => setShowSlippageDetails(!showSlippageDetails)}
-                  className="pt-2 border-t border-[var(--border-subtle)] text-xs sm:text-sm font-semibold text-amber-600 dark:text-amber-400 hover:underline flex items-center justify-between w-full"
+                  className="mt-auto pt-2 border-t border-[var(--border-subtle)] text-xs sm:text-sm font-semibold text-amber-600 dark:text-amber-400 hover:underline flex items-center justify-between w-full"
                 >
                   <span>{showSlippageDetails ? 'Hide details' : 'Show details'}</span>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showSlippageDetails ? 'rotate-180' : ''}`} />
@@ -1269,11 +1352,20 @@ export default function Dashboard() {
               </div>
 
               {/* Tile 4: Jan 1st Renewals */}
-              <div className="card p-5 flex flex-col justify-between gap-3" style={{ borderLeft: '4px solid #0EA5E9' }}>
+              <div className="card p-5 flex flex-col gap-3" style={{ borderLeft: '4px solid #0EA5E9' }}>
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-sm font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wider">
-                      Jan 1st Renewals
+                    <span className="inline-flex items-center gap-1.5 text-sm font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wider">
+                      <span>Jan 1st Renewals</span>
+                      {isKam && (
+                        <span
+                          className="inline-flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-help"
+                          title="These are renewals starting 1 Jan, which may have close dates outside the selected period."
+                          aria-label="Jan 1st renewals period explanation"
+                        >
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      )}
                     </span>
                     <Pill color="sky"><Calendar className="w-3 h-3" />{`${j1Cnt} deals`}</Pill>
                   </div>
@@ -1294,13 +1386,17 @@ export default function Dashboard() {
                   {renderSubBox('vs last week', j1LWDelta, lwDateStr, () => openDealsQuery(j1LWTitle, { kind: 'jan1_renewals', compare: 'last_week' }), j1LWTitle, 'Jan 1st Renewals')}
                 </div>
 
-                {j1Data?.top_deal && (
+                {j1Data?.top_deal ? (
                   <div
                     className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-secondary)] truncate cursor-pointer hover:text-[var(--text-primary)]"
                     onClick={() => j1Data.top_deal?.opportunity_id_18 && setSelectedOppId(j1Data.top_deal.opportunity_id_18)}
                     title={`Largest deal: ${j1Data.top_deal.opportunity_name} (${formatCurrency(j1Data.top_deal.acv)})`}
                   >
                     <span className="font-semibold text-[var(--text-secondary)]">Largest:</span> {j1Data.top_deal.opportunity_name} · <span className="font-mono font-bold text-[var(--text-primary)]">{acvM(j1Data.top_deal.acv)}</span>
+                  </div>
+                ) : (
+                  <div className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-muted)] truncate">
+                    <span className="font-semibold">Largest:</span> —
                   </div>
                 )}
               </div>
@@ -1332,7 +1428,203 @@ export default function Dashboard() {
         )
       })()}
 
-      {/* ── SECTION: Regional snapshot (Approval Status by Region) ──────── */}
+      {/* ── SECTION: Regional snapshot or single-region KAM Regional footprint card ──────── */}
+      {!showFullRegional ? (() => {
+        const fp = summary?.kam_region_footprint
+        const regNames = (fp?.regions?.length ? fp.regions.map((r: any) => r.region) : fp?.portfolio_regions) || []
+        const regionLabel = regNames.length > 0 ? regNames.join(', ') : '—'
+        const rawCountries = [...(fp?.countries || [])].sort(
+          (a: any, b: any) =>
+            (Number(b.acv) || 0) - (Number(a.acv) || 0) ||
+            (Number(b.count) || 0) - (Number(a.count) || 0) ||
+            String(a.country || '').localeCompare(String(b.country || ''))
+        )
+        const totalCountryAcv = rawCountries.reduce((acc: number, c: any) => acc + (Number(c.acv) || 0), 0)
+        const totalCountryDeals = rawCountries.reduce((acc: number, c: any) => acc + (Number(c.count) || 0), 0)
+        const COUNTRY_PALETTE = ['#00A3AD', '#1B365D', '#2563EB', '#D97706', '#6366F1', '#8B5CF6']
+
+        let displayCountries = rawCountries.map((c: any, idx: number) => ({
+          ...c,
+          color: COUNTRY_PALETTE[idx % COUNTRY_PALETTE.length],
+        }))
+        if (rawCountries.length > 6) {
+          const top5 = rawCountries.slice(0, 5).map((c: any, idx: number) => ({
+            ...c,
+            color: COUNTRY_PALETTE[idx % COUNTRY_PALETTE.length],
+          }))
+          const rest = rawCountries.slice(5)
+          const otherCount = rest.reduce((acc: number, c: any) => acc + (Number(c.count) || 0), 0)
+          const otherAcv = Math.round(rest.reduce((acc: number, c: any) => acc + (Number(c.acv) || 0), 0) * 100) / 100
+          displayCountries = [
+            ...top5,
+            {
+              region: regionLabel,
+              country: `Other (${rest.length} countries)`,
+              countries: rest.map((r: any) => r.country),
+              count: otherCount,
+              acv: otherAcv,
+              color: '#64748B',
+              isOther: true,
+            },
+          ]
+        }
+
+        const isSingleCountry = displayCountries.length === 1
+        const openRegionDeals = () => openDealsQuery(
+          `${regionLabel} Deals (${totalCountryDeals} ${totalCountryDeals === 1 ? 'deal' : 'deals'} · ${acvM(totalCountryAcv)})`,
+          { region: regionLabel }
+        )
+        const openCountryDeals = (c: any) => openDealsQuery(
+          `${c.country} Deals (${c.count} ${c.count === 1 ? 'deal' : 'deals'} · ${acvM(c.acv)})`,
+          { region: c.region || regionLabel, country: c.isOther ? c.countries : c.country }
+        )
+        const donutData = displayCountries.map((c: any) => {
+          const pct = totalCountryAcv > 0 ? ((Number(c.acv) || 0) / totalCountryAcv) * 100 : (isSingleCountry ? 100 : 0)
+          return {
+            label: c.country,
+            value: Number(c.acv) || 0,
+            formattedValue: acvM(c.acv),
+            percentage: pct,
+            dealsCount: Number(c.count) || 0,
+            color: c.color,
+            onClick: () => openCountryDeals(c),
+          }
+        })
+
+        return (
+          <section id="overview-regional-footprint" className="scroll-mt-24">
+            <div className="card p-5 border border-[var(--border)] shadow-xs flex flex-col justify-between gap-4">
+              {/* Card Header matching Overview cards */}
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-bold text-base text-[var(--text-primary)]">Regional footprint</h2>
+                    <button
+                      type="button"
+                      onClick={openRegionDeals}
+                      title={`Click to view ${regionLabel} deals`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 border border-teal-500/20 text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      <span>{regionLabel}</span>
+                    </button>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Deals and ACV by country for {summary?.data_slice || 'selected period'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openRegionDeals}
+                  title={`Click to view all ${regionLabel} deals`}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-md bg-[var(--bg-secondary)] hover:border-[var(--brand-teal)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border)] tabular-nums shrink-0 cursor-pointer transition-colors"
+                >
+                  {totalCountryDeals} {totalCountryDeals === 1 ? 'deal' : 'deals'} · {acvM(totalCountryAcv)}
+                </button>
+              </div>
+
+              {/* Card Body: Left Donut + Right Country Breakdown */}
+              {displayCountries.length === 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] lg:grid-cols-[280px_1fr] gap-6 items-center py-2">
+                  <div className="flex items-center justify-center">
+                    <DonutSvg
+                      data={[]}
+                      total={0}
+                      formattedTotal="$0"
+                      totalCount={0}
+                      hoveredSlice={null}
+                      onHoverSlice={() => {}}
+                      sizeClass="w-40 h-40 sm:w-44 sm:h-44"
+                    />
+                  </div>
+                  <div className="text-sm text-[var(--text-muted)] px-2">
+                    0 deals ($0) in {summary?.data_slice || 'selected period'}.
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] lg:grid-cols-[280px_1fr] gap-6 items-stretch">
+                  {/* Left: Centered & Scaling Donut Chart */}
+                  <div className="flex items-center justify-center min-h-[180px] md:pr-4 md:border-r md:border-[var(--border-subtle)]">
+                    <DonutSvg
+                      data={donutData}
+                      total={totalCountryAcv}
+                      formattedTotal={acvM(totalCountryAcv)}
+                      totalCount={totalCountryDeals}
+                      hoveredSlice={hoveredCountryIdx}
+                      onHoverSlice={setHoveredCountryIdx}
+                      sizeClass="w-40 h-40 sm:w-44 sm:h-44 lg:w-48 lg:h-48"
+                    />
+                  </div>
+
+                  {/* Right: Country rows evenly spread across card height */}
+                  <div className="flex-1 min-w-0 flex flex-col justify-evenly gap-2.5">
+                    {displayCountries.map((c: any, idx: number) => {
+                      const pct = totalCountryAcv > 0
+                        ? ((Number(c.acv) || 0) / totalCountryAcv) * 100
+                        : (isSingleCountry ? 100 : 0)
+                      const isHovered = hoveredCountryIdx === idx
+                      return (
+                        <div
+                          key={`${c.region}-${c.country}`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => openCountryDeals(c)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              openCountryDeals(c)
+                            }
+                          }}
+                          onMouseEnter={() => setHoveredCountryIdx(idx)}
+                          onMouseLeave={() => setHoveredCountryIdx(null)}
+                          className={`rounded-lg px-3 py-2 border transition-colors min-w-0 cursor-pointer ${
+                            isHovered
+                              ? 'bg-[var(--bg-secondary)] border-[var(--brand-teal)]'
+                              : 'bg-[var(--bg-secondary)]/45 border-[var(--border-subtle)] hover:bg-[var(--bg-secondary)] hover:border-[var(--brand-teal)]'
+                          }`}
+                          title={`${c.country}: ${c.count} ${c.count === 1 ? 'deal' : 'deals'} · ${formatCurrency(c.acv)} (${pct.toFixed(1)}%) — click to view deals`}
+                        >
+                          <div className="flex items-center justify-between gap-3 text-xs sm:text-sm min-w-0">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: c.color }}
+                              />
+                              <span className="font-semibold text-[var(--text-primary)] truncate" title={c.country}>
+                                {c.country}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3 tabular-nums shrink-0">
+                              <span className="text-xs text-[var(--text-muted)] font-medium">
+                                {c.count} {c.count === 1 ? 'deal' : 'deals'}
+                              </span>
+                              <span className="font-bold text-[var(--text-primary)] min-w-[64px] text-right">
+                                {acvM(c.acv)}
+                              </span>
+                              <span className="text-xs font-semibold text-[var(--text-secondary)] w-12 text-right">
+                                {pct.toFixed(1)}%
+                              </span>
+                            </div>
+                          </div>
+                          <div className={`${isSingleCountry ? 'h-2.5 mt-2' : 'h-1.5 mt-1.5'} w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden`}>
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{
+                                width: `${Math.min(100, Math.max(pct > 0 ? 2 : 0, pct))}%`,
+                                backgroundColor: c.color,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        )
+      })() : (
       <section id="overview-regional-snapshot" className="scroll-mt-24 space-y-4">
         <SectionHeading
           title="Regional snapshot"
@@ -1455,14 +1747,17 @@ export default function Dashboard() {
               </tbody>
             </table>
           </div>
-          <NotSubmittedNote
-            variant="banner"
-            websiteCount={propTotals.blank_count ?? 0}
-            websiteAcv={propTotals.blank_acv ?? 0}
-            className="mt-3"
-          />
+          {!isKam && (
+            <NotSubmittedNote
+              variant="banner"
+              websiteCount={propTotals.blank_count ?? 0}
+              websiteAcv={propTotals.blank_acv ?? 0}
+              className="mt-3"
+            />
+          )}
         </div>
       </section>
+      )}
 
       {/* ── BLOCK AT VERY END: Compact Lost / Removed strip ───────────────────── */}
       <section id="overview-movements" className="scroll-mt-24">
@@ -1481,8 +1776,8 @@ export default function Dashboard() {
           const lwCnt = Math.abs(lwDelta?.count || 0)
           const lwAcv = Math.abs(lwDelta?.acv || 0)
 
-          const yTitle = `Lost / Removed · vs yesterday (${yCnt} ${yCnt === 1 ? 'deal' : 'deals'} · ${acvM(yAcv)})`
-          const lwTitle = `Lost / Removed · vs last week (${lwCnt} ${lwCnt === 1 ? 'deal' : 'deals'} · ${acvM(lwAcv)})`
+          const yTitle = 'Changed deals - Lost / Removed vs yesterday'
+          const lwTitle = 'Changed deals - Lost / Removed vs last week'
 
           const yDate = movYesterday?.compare_date || summary?.yesterday_date
           const lwDate = movLastWeek?.compare_date || summary?.lastweek_date
@@ -1498,36 +1793,58 @@ export default function Dashboard() {
           ) => {
             if (delta === null || delta === undefined || isNA) {
               return (
-                <div className="px-3 py-1.5 rounded-lg bg-slate-500/5 border border-slate-500/10 cursor-not-allowed opacity-60 flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-[var(--text-muted)]">{label}:</span>
-                  <span className="font-bold text-[var(--text-muted)] tabular-nums">n/a</span>
+                <div className="inline-flex items-baseline gap-1.5 text-xs text-[var(--text-muted)] cursor-default">
+                  <span>{label}</span>
+                  <span className="tabular-nums">{isNA ? 'n/a' : 'No baseline available'}</span>
                 </div>
               )
             }
-            const hasDelta = Math.abs(delta.count || 0) > 0 || Math.abs(delta.acv || 0) > 0
+            const acvNum = delta.acv || 0
+            const cntNum = delta.count || 0
+            const dirVal = acvNum !== 0 ? acvNum : cntNum
+            const hasDelta = Math.abs(cntNum) > 0 || Math.abs(acvNum) > 0
+            const arrow = dirVal > 0 ? '↑' : dirVal < 0 ? '↓' : '→'
+            const acvSign = acvNum > 0 ? '+' : acvNum < 0 ? '-' : ''
+            const cntSign = cntNum > 0 ? '+' : cntNum < 0 ? '-' : ''
+            const formattedVal = `${acvSign}${acvM(Math.abs(acvNum))}`
+            const formattedCnt = `${cntSign}${Math.abs(cntNum)}`
+
+            /* Old filled pill delta chip commented out in favor of minimal inline text item:
+            const chipTheme = !hasDelta
+              ? 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300 cursor-default opacity-80'
+              : dirVal > 0
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300 cursor-pointer hover:border-rose-500/60 shadow-2xs'
+                : 'bg-teal-500/10 border-teal-500/30 text-teal-700 dark:text-teal-300 cursor-pointer hover:border-teal-500/60 shadow-2xs'
+            */
+            const valueColorClass =
+              dirVal > 0
+                ? 'text-rose-600 dark:text-rose-400'
+                : dirVal < 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-500 dark:text-slate-400'
+
             return (
               <button
                 type="button"
-                disabled={!hasDelta}
-                onClick={() => hasDelta && onBoxClick()}
+                disabled={!delta}
+                onClick={() => delta && onBoxClick()}
                 title={hasDelta ? `Click to view deals changed (${drawerTitle})` : `No deals changed ${dateLabel}`}
-                className={`px-3 py-1.5 rounded-lg border text-xs flex items-center gap-2 transition-all ${
-                  hasDelta
-                    ? 'bg-slate-500/10 border-slate-500/20 text-slate-700 dark:text-slate-300 cursor-pointer hover:border-slate-500/50'
-                    : 'bg-slate-500/5 border-slate-500/10 text-[var(--text-muted)] cursor-not-allowed opacity-60'
-                }`}
+                className="inline-flex items-baseline gap-1.5 text-xs bg-transparent border-0 p-0 cursor-pointer hover:underline transition-colors"
               >
-                <span className="font-semibold text-[var(--text-muted)]">{label}</span>
-                <span className="font-bold tabular-nums">{acvM(delta.acv || 0)}</span>
-                <span className="font-medium text-[var(--text-muted)] tabular-nums">({delta.count || 0})</span>
+                <span className="text-[var(--text-muted)]">{label}</span>
+                <span className={`font-normal tabular-nums inline-flex items-center gap-0.5 ${valueColorClass}`}>
+                  <span className="text-[10px]" aria-hidden="true">{arrow}</span>
+                  <span>{formattedVal}</span>
+                </span>
+                <span className="text-[var(--text-muted)] font-normal tabular-nums">({formattedCnt})</span>
               </button>
             )
           }
 
           return (
-            <div className="card px-4 py-3" style={{ borderLeft: '4px solid #64748B' }}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+            <div className="card px-4 py-2.5" style={{ borderLeft: '4px solid #64748B' }}>
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
                   <span className="w-2 h-2 rounded-full bg-slate-500 shrink-0" />
                   <h3 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-wider">
                     Lost / Removed
@@ -1545,14 +1862,15 @@ export default function Dashboard() {
                     title={hasDeals ? 'Click to view lost/removed deals' : '0 deals'}
                     className={`inline-flex items-baseline gap-2 ${hasDeals && !isNA ? 'cursor-pointer hover:underline' : 'cursor-not-allowed opacity-75'}`}
                   >
-                    <span className="text-lg font-extrabold text-[var(--text-primary)] tabular-nums">
+                    <span className="text-base sm:text-lg font-extrabold text-[var(--text-primary)] tabular-nums">
                       {isNA ? 'n/a' : acvM(acvVal)}
                     </span>
                     <Pill color="slate">{isNA ? 'n/a' : `${cnt} ${cnt === 1 ? 'deal' : 'deals'}`}</Pill>
                   </button>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     {renderCompactDelta('vs yday', yDelta, yDateStr, () => openDealsQuery(yTitle, { kind: 'lost', compare: 'yesterday' }), yTitle)}
+                    <span className="h-3.5 w-px bg-[var(--border)] shrink-0" aria-hidden="true" />
                     {renderCompactDelta('vs 7d', lwDelta, lwDateStr, () => openDealsQuery(lwTitle, { kind: 'lost', compare: 'last_week' }), lwTitle)}
                   </div>
                 </div>

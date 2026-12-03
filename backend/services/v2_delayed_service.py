@@ -172,6 +172,7 @@ def _opps_to_df(opps: list[Opportunity]) -> pd.DataFrame:
             "probability_pct": prob_val,
             "owner": owner_val,
             "opportunity_owner": owner_val,
+            "raw_opportunity_owner": (o.opportunity_owner or "").strip(),
             "is_open": is_open,
         })
     df = pd.DataFrame(records)
@@ -299,6 +300,26 @@ class V2DelayedService:
                 ptype = "future_quarter"
             return False, None, tp, s_date, e_date, ptype, label
 
+    @staticmethod
+    def _target_owners(filter_spec: Optional[ScopeService.FilterSpec]) -> Optional[list[str]]:
+        if not filter_spec:
+            return None
+        if filter_spec.allowed_owners is not None:
+            return list(filter_spec.allowed_owners)
+        uc = getattr(filter_spec, "user_context", None)
+        if uc and getattr(uc, "is_kam", False):
+            return list(getattr(uc, "all_owner_names", []) or [])
+        return None
+
+    @staticmethod
+    def _filter_df_for_owners(df: pd.DataFrame, target_owners: Optional[list[str]]) -> pd.DataFrame:
+        if df is None or df.empty or target_owners is None:
+            return df
+        if len(target_owners) == 0:
+            return df.iloc[0:0].copy()
+        owner_col = "raw_opportunity_owner" if "raw_opportunity_owner" in df.columns else "opportunity_owner"
+        return df[df[owner_col].isin(target_owners)].copy()
+
     def _compute_snapshot_buckets(
         self,
         snap: UploadSnapshot,
@@ -310,10 +331,14 @@ class V2DelayedService:
     ) -> dict:
         from backend.services.cache_service import analytics_cache
         exclude_recon = SettingsService.get_exclude_reconciliation_entry(self.db)
+        target_owners = self._target_owners(filter_spec)
         if preloaded_df is not None:
-            t_df = preloaded_df
+            t_df = self._filter_df_for_owners(preloaded_df, target_owners)
         else:
-            t_df = analytics_cache.get_or_build_delayed_df(self.db, snap.id, exclude_recon, _opps_to_df)
+            t_df = self._filter_df_for_owners(
+                analytics_cache.get_or_build_delayed_df(self.db, snap.id, exclude_recon, _opps_to_df),
+                target_owners,
+            )
         snap_date = snap.snapshot_date
         t_snap_date = pd.Timestamp(snap_date)
 
@@ -525,7 +550,10 @@ class V2DelayedService:
         # Lost since start of quarter (kept per prompt)
         lost_df = pd.DataFrame()
         if not is_future and not no_baseline and base_snap and not t_df.empty:
-            base_df = analytics_cache.get_or_build_delayed_df(self.db, base_snap.id, exclude_recon, _opps_to_df)
+            base_df = self._filter_df_for_owners(
+                analytics_cache.get_or_build_delayed_df(self.db, base_snap.id, exclude_recon, _opps_to_df),
+                target_owners,
+            )
             base_ren = base_df[base_df["sales_type"] == "Renewals"] if not base_df.empty else pd.DataFrame()
             t_ren = t_df[t_df["sales_type"] == "Renewals"] if not t_df.empty else pd.DataFrame()
 
@@ -636,9 +664,30 @@ class V2DelayedService:
         rules = SettingsService.get_delayed_rules(self.db)
         main_buckets = self._compute_snapshot_buckets(t_snap, target_p_str, filter_spec=fs, base_snap=b_period_start, no_baseline=(b_period_start is None))
 
-        # Comparison snapshot standing buckets (for signed net trends in Delayed Renewals & Slippage)
-        y_standing = self._compute_snapshot_buckets(y_snap, target_p_str, filter_spec=fs, base_snap=None, no_baseline=True) if y_snap else None
-        w_standing = self._compute_snapshot_buckets(w_snap, target_p_str, filter_spec=fs, base_snap=None, no_baseline=True) if w_snap else None
+        # Comparison snapshot standing buckets (for signed net trends in Delayed Renewals, Slippage & Lost)
+        # Compute lost against b_period_start when comp_snap is on/after b_period_start (fixes hardcoded 0 baseline for Lost).
+        # Commented out old no_baseline=True calls that forced y_standing["lost"] and w_standing["lost"] to 0:
+        # y_standing = self._compute_snapshot_buckets(y_snap, target_p_str, filter_spec=fs, base_snap=None, no_baseline=True) if y_snap else None
+        # w_standing = self._compute_snapshot_buckets(w_snap, target_p_str, filter_spec=fs, base_snap=None, no_baseline=True) if w_snap else None
+        from backend.services.cache_service import analytics_cache
+        exclude_recon_flag = SettingsService.get_exclude_reconciliation_entry(self.db)
+
+        def _snap_has_service_dates(comp_s: Optional[UploadSnapshot]) -> bool:
+            if not comp_s:
+                return False
+            full_comp_df = analytics_cache.get_or_build_delayed_df(self.db, comp_s.id, exclude_recon_flag, _opps_to_df)
+            if full_comp_df is None or full_comp_df.empty:
+                return False
+            return int(full_comp_df["_service_start_date"].notna().sum()) > 0
+
+        y_base_for_lost = b_period_start if (y_snap and b_period_start and y_snap.snapshot_date >= b_period_start.snapshot_date) else None
+        w_base_for_lost = b_period_start if (w_snap and b_period_start and w_snap.snapshot_date >= b_period_start.snapshot_date) else None
+
+        y_standing = self._compute_snapshot_buckets(y_snap, target_p_str, filter_spec=fs, base_snap=y_base_for_lost, no_baseline=(y_base_for_lost is None)) if y_snap else None
+        w_standing = self._compute_snapshot_buckets(w_snap, target_p_str, filter_spec=fs, base_snap=w_base_for_lost, no_baseline=(w_base_for_lost is None)) if w_snap else None
+
+        y_has_service_dates = _snap_has_service_dates(y_snap)
+        w_has_service_dates = _snap_has_service_dates(w_snap)
 
         # Period start baseline standing buckets (for trend since start of period/year)
         start_standing = self._compute_snapshot_buckets(b_period_start, target_p_str, filter_spec=fs, base_snap=None, no_baseline=True) if b_period_start else None
@@ -685,8 +734,8 @@ class V2DelayedService:
                 "count": len(del_tot_df),
                 "acv": _safe_acv(del_tot_df),
                 "delta_period_start": _calc_delta(del_tot_df, start_standing["delayed_total"] if start_standing else None),
-                "delayed_vs_yesterday": _calc_delta(del_tot_df, y_standing["delayed_total"] if y_standing else None),
-                "delayed_vs_lastweek": _calc_delta(del_tot_df, w_standing["delayed_total"] if w_standing else None),
+                "delayed_vs_yesterday": _calc_delta(del_tot_df, y_standing["delayed_total"] if (y_standing and y_has_service_dates) else None),
+                "delayed_vs_lastweek": _calc_delta(del_tot_df, w_standing["delayed_total"] if (w_standing and w_has_service_dates) else None),
             },
             "overdue": {
                 "heading": "Overdue Deals",
@@ -695,8 +744,8 @@ class V2DelayedService:
                 "acv": _safe_acv(overdue_df),
                 "baseline_label": "Current",
                 "delta_period_start": _calc_delta(overdue_df, start_standing["overdue"] if start_standing else None),
-                "delayed_vs_yesterday": _calc_delta(overdue_df, y_standing["overdue"] if y_standing else None),
-                "delayed_vs_lastweek": _calc_delta(overdue_df, w_standing["overdue"] if w_standing else None),
+                "delayed_vs_yesterday": _calc_delta(overdue_df, y_standing["overdue"] if (y_standing and y_has_service_dates) else None),
+                "delayed_vs_lastweek": _calc_delta(overdue_df, w_standing["overdue"] if (w_standing and w_has_service_dates) else None),
             },
             "ahead": {
                 "heading": "Close Date Ahead",
@@ -705,8 +754,8 @@ class V2DelayedService:
                 "acv": _safe_acv(ahead_df),
                 "baseline_label": "Current",
                 "delta_period_start": _calc_delta(ahead_df, start_standing["ahead"] if start_standing else None),
-                "delayed_vs_yesterday": _calc_delta(ahead_df, y_standing["ahead"] if y_standing else None),
-                "delayed_vs_lastweek": _calc_delta(ahead_df, w_standing["ahead"] if w_standing else None),
+                "delayed_vs_yesterday": _calc_delta(ahead_df, y_standing["ahead"] if (y_standing and y_has_service_dates) else None),
+                "delayed_vs_lastweek": _calc_delta(ahead_df, w_standing["ahead"] if (w_standing and w_has_service_dates) else None),
                 "split": [
                     {"key": "rest_of_quarter", "label": label_rest_q, "count": len(ahead_rest_q_df), "acv": _safe_acv(ahead_rest_q_df)},
                     {"key": "later_quarters_same_year", "label": label_later_q, "count": len(ahead_later_q_df), "acv": _safe_acv(ahead_later_q_df)},
@@ -816,8 +865,8 @@ class V2DelayedService:
                 "count": len(slipped_pos_df),
                 "acv": _safe_acv(slipped_pos_df),
                 "delta_period_start": _calc_delta(slipped_pos_df, start_standing["slippage"] if start_standing else None),
-                "delayed_vs_yesterday": _calc_delta(slipped_pos_df, y_standing["slippage"] if y_standing else None),
-                "delayed_vs_lastweek": _calc_delta(slipped_pos_df, w_standing["slippage"] if w_standing else None),
+                "delayed_vs_yesterday": _calc_delta(slipped_pos_df, y_standing["slippage"] if (y_standing and y_has_service_dates) else None),
+                "delayed_vs_lastweek": _calc_delta(slipped_pos_df, w_standing["slippage"] if (w_standing and w_has_service_dates) else None),
             },
             "overall": {
                 "count": len(slipped_pos_df),
@@ -970,8 +1019,10 @@ class V2DelayedService:
                 return res_agg
             col_series = del_tot_df[col].fillna("Unassigned")
             unique_vals = sorted(col_series.unique().tolist())
-            y_tot = y_standing["delayed_total"] if y_standing is not None else None
-            w_tot = w_standing["delayed_total"] if w_standing is not None else None
+            y_tot = y_standing["delayed_total"] if (y_standing is not None and y_has_service_dates) else None
+            w_tot = w_standing["delayed_total"] if (w_standing is not None and w_has_service_dates) else None
+            has_y_grp = y_tot is not None
+            has_w_grp = w_tot is not None
 
             for val in unique_vals:
                 d = del_tot_df[del_tot_df[col].fillna("Unassigned") == val]
@@ -985,8 +1036,8 @@ class V2DelayedService:
                     dy_cat = d_y[d_y["forecast_category"] == cat] if not d_y.empty else pd.DataFrame()
                     dw_cat = d_w[d_w["forecast_category"] == cat] if not d_w.empty else pd.DataFrame()
 
-                    delta_y_cat = {"count": len(d_cat) - len(dy_cat), "acv": round(_safe_acv(d_cat) - _safe_acv(dy_cat), 2)} if y_standing is not None else None
-                    delta_w_cat = {"count": len(d_cat) - len(dw_cat), "acv": round(_safe_acv(d_cat) - _safe_acv(dw_cat), 2)} if w_standing is not None else None
+                    delta_y_cat = {"count": len(d_cat) - len(dy_cat), "acv": round(_safe_acv(d_cat) - _safe_acv(dy_cat), 2)} if has_y_grp else None
+                    delta_w_cat = {"count": len(d_cat) - len(dw_cat), "acv": round(_safe_acv(d_cat) - _safe_acv(dw_cat), 2)} if has_w_grp else None
                     cats[cat] = {
                         "count": len(d_cat),
                         "acv": round(_safe_acv(d_cat), 2),
@@ -994,8 +1045,8 @@ class V2DelayedService:
                         "delayed_vs_lastweek": delta_w_cat,
                     }
 
-                delta_y_grp = {"count": len(d) - len(d_y), "acv": round(_safe_acv(d) - _safe_acv(d_y), 2)} if y_standing is not None else None
-                delta_w_grp = {"count": len(d) - len(d_w), "acv": round(_safe_acv(d) - _safe_acv(d_w), 2)} if w_standing is not None else None
+                delta_y_grp = {"count": len(d) - len(d_y), "acv": round(_safe_acv(d) - _safe_acv(d_y), 2)} if has_y_grp else None
+                delta_w_grp = {"count": len(d) - len(d_w), "acv": round(_safe_acv(d) - _safe_acv(d_w), 2)} if has_w_grp else None
 
                 res_agg.append({
                     "label": val,
@@ -1189,62 +1240,90 @@ class V2DelayedService:
 
         today_buckets = self._compute_snapshot_buckets(t_snap, target_p_str, filter_spec=fs, base_snap=b_period_start, no_baseline=(b_period_start is None))
 
-        is_delta = kind.endswith("_delta") or (compare in ("yesterday", "last_week") and kind in ("slipped", "slipped_total", "slippage"))
-        base_kind = kind.replace("delayed_", "").replace("_delta", "")
-        if base_kind in ("all", "total"):
+        if kind == "delta_yesterday":
+            eff_compare = "yesterday"
             base_kind = "total"
-        elif base_kind in ("slipped", "slipped_total"):
-            base_kind = "slippage"
+        elif kind == "delta_lastweek":
+            eff_compare = "last_week"
+            base_kind = "total"
+        else:
+            base_kind = kind.replace("delayed_", "").replace("_delta", "")
+            if base_kind in ("all", "total"):
+                base_kind = "total"
+            elif base_kind in ("slipped", "slipped_total", "slippage_total"):
+                base_kind = "slippage"
+
+        is_delta = (
+            kind.endswith("_delta")
+            or kind in ("delta_yesterday", "delta_lastweek")
+            or (
+                eff_compare in ("yesterday", "last_week")
+                and kind in ("slipped", "slipped_total", "slippage", "slippage_total", "slipped_to_later_year", "lost", "delayed_total", "delayed_overdue", "delayed_ahead", "overdue", "ahead", "total")
+            )
+        )
 
         # Delta mode handling
         if is_delta:
             comp_snap = w_snap if eff_compare == "last_week" else y_snap
-            if comp_snap:
-                comp_standing = self._compute_snapshot_buckets(comp_snap, target_p_str, filter_spec=fs, base_snap=None, no_baseline=True)
-                t_df = today_buckets.get(base_kind, today_buckets["total"]).copy()
-                c_df = comp_standing.get(base_kind, comp_standing["total"]).copy()
-
-                t_map = {str(r["opportunity_id_18"]): r for _, r in t_df.iterrows()} if not t_df.empty else {}
-                c_map = {str(r["opportunity_id_18"]): r for _, r in c_df.iterrows()} if not c_df.empty else {}
-
-                added_deals = []
-                for oid, tr in t_map.items():
-                    if oid not in c_map:
-                        d = dict(tr)
-                        d["delta_group"] = f"Added to {base_kind}"
-                        d["delta_acv_change"] = float(tr.get("forecast_acv_amount", 0.0) or 0.0)
-                        added_deals.append(d)
-
-                left_deals = []
-                for oid, cr in c_map.items():
-                    if oid not in t_map:
-                        d = dict(cr)
-                        d["delta_group"] = f"Left {base_kind}"
-                        d["delta_acv_change"] = -float(cr.get("forecast_acv_amount", 0.0) or 0.0)
-                        left_deals.append(d)
-
-                changed_deals = []
-                for oid in t_map:
-                    if oid in c_map:
-                        diff = round(float(t_map[oid].get("forecast_acv_amount", 0.0) or 0.0) - float(c_map[oid].get("forecast_acv_amount", 0.0) or 0.0), 2)
-                        if abs(diff) > 0.001:
-                            d = dict(t_map[oid])
-                            d["delta_group"] = "Amount changed"
-                            d["delta_acv_change"] = diff
-                            changed_deals.append(d)
-
-                all_delta = added_deals + left_deals + changed_deals
-                for d in all_delta:
-                    if "_close_date" in d and d["_close_date"]:
-                        d["close_date"] = d["_close_date"].isoformat()
-                    if "_service_expiry_date" in d and d["_service_expiry_date"]:
-                        d["service_expiry_date"] = d["_service_expiry_date"].isoformat()
-
+            if not comp_snap:
                 return {
-                    "count": len(t_df) - len(c_df),
-                    "acv": round(_safe_acv(t_df) - _safe_acv(c_df), 2),
-                    "deals": all_delta,
+                    "count": 0,
+                    "acv": 0.0,
+                    "no_baseline": True,
+                    "message": "No baseline available",
+                    "deals": [],
                 }
+            if base_kind != "lost":
+                from backend.services.cache_service import analytics_cache
+                exclude_recon_flag = SettingsService.get_exclude_reconciliation_entry(self.db)
+                full_comp_df = analytics_cache.get_or_build_delayed_df(self.db, comp_snap.id, exclude_recon_flag, _opps_to_df)
+                if full_comp_df is None or full_comp_df.empty or int(full_comp_df["_service_start_date"].notna().sum()) == 0:
+                    return {
+                        "count": 0,
+                        "acv": 0.0,
+                        "no_baseline": True,
+                        "message": "No baseline available",
+                        "deals": [],
+                    }
+            # Compute lost against b_period_start for comp_snap when applicable
+            # comp_standing = self._compute_snapshot_buckets(comp_snap, target_p_str, filter_spec=fs, base_snap=None, no_baseline=True)
+            comp_base = b_period_start if (b_period_start and comp_snap.snapshot_date >= b_period_start.snapshot_date) else None
+            comp_standing = self._compute_snapshot_buckets(comp_snap, target_p_str, filter_spec=fs, base_snap=comp_base, no_baseline=(comp_base is None))
+            t_df = today_buckets.get(base_kind, today_buckets["total"]).copy()
+            c_df = comp_standing.get(base_kind, comp_standing["total"]).copy()
+
+            if region and region != "All":
+                if not t_df.empty and "region" in t_df.columns:
+                    t_df = t_df[t_df["region"] == region]
+                if not c_df.empty and "region" in c_df.columns:
+                    c_df = c_df[c_df["region"] == region]
+            if category and category != "All":
+                cat_clean = category.strip()
+                def _filter_cat(df_in):
+                    if df_in.empty:
+                        return df_in
+                    if cat_clean.lower() in ("blank", "not yet proposed", ""):
+                        return df_in[df_in["forecast_category"].fillna("").str.strip().isin(["", "Blank", "Not yet proposed", "None"])]
+                    return df_in[df_in["forecast_category"].fillna("").str.strip().str.lower() == cat_clean.lower()]
+                t_df = _filter_cat(t_df)
+                c_df = _filter_cat(c_df)
+
+            from backend.services.diff_helper import build_delta_diff
+            slice_names = {
+                "total": "Delayed Renewals",
+                "overdue": "Overdue Deals",
+                "ahead": "Close Date Ahead",
+                "slippage": "Slippage",
+                "lost": "Lost Deals",
+            }
+            diff_res = build_delta_diff(
+                t_df,
+                c_df,
+                slice_label=slice_names.get(base_kind, base_kind),
+                full_curr_rows=today_buckets.get("t_df"),
+                full_prev_rows=comp_standing.get("t_df"),
+            )
+            return diff_res
 
         # Regular deals selection
         df = pd.DataFrame()
@@ -1325,12 +1404,21 @@ class V2DelayedService:
             df = df[df["approval_status"] == status]
         if bu and bu != "All":
             bu_clean = bu.strip().lower()
-            df = df[
-                (df["business_unit"].fillna("").astype(str).str.strip().str.lower() == bu_clean) |
-                (df.get("business_unit_primary", pd.Series(dtype=str)).fillna("").astype(str).str.strip().str.lower() == bu_clean) |
-                (df.get("business_unit_raw", pd.Series(dtype=str)).fillna("").astype(str).str.strip().str.lower() == bu_clean) |
-                (df.get("business_unit_raw", pd.Series(dtype=str)).fillna("").astype(str).str.lower().str.contains(re.escape(bu_clean), na=False))
-            ]
+            # Exact BU group matching so combined groups stay distinct (commented out .str.contains fallback):
+            # df = df[
+            #     (df["business_unit"].fillna("").astype(str).str.strip().str.lower() == bu_clean) |
+            #     (df.get("business_unit_primary", pd.Series(dtype=str)).fillna("").astype(str).str.strip().str.lower() == bu_clean) |
+            #     (df.get("business_unit_raw", pd.Series(dtype=str)).fillna("").astype(str).str.strip().str.lower() == bu_clean) |
+            #     (df.get("business_unit_raw", pd.Series(dtype=str)).fillna("").astype(str).str.lower().str.contains(re.escape(bu_clean), na=False))
+            # ]
+            if "business_unit_raw" in df.columns:
+                raw_s = df["business_unit_raw"].fillna("").astype(str).str.strip().str.lower()
+                if bu_clean in ("unassigned", "none", ""):
+                    df = df[raw_s.isin(["", "unassigned", "none"])]
+                else:
+                    df = df[raw_s == bu_clean]
+            else:
+                df = df[df["business_unit"].fillna("").astype(str).str.strip().str.lower() == bu_clean]
         if owner and owner != "All" and not df.empty:
             owner_clean = owner.strip().lower()
             col = "opportunity_owner" if "opportunity_owner" in df.columns else ("owner" if "owner" in df.columns else None)

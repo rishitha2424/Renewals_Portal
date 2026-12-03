@@ -16,6 +16,7 @@ interface DrawerProps {
   width?: string
   size?: 'sm' | 'md' | 'lg' | 'xl'
   position?: 'right' | 'left'
+  variant?: 'side' | 'modal'
   scrollResetKey?: string | null
 }
 
@@ -30,11 +31,33 @@ export function Drawer({
   width,
   size = 'md',
   position = 'right',
+  variant = 'side',
   scrollResetKey,
 }: DrawerProps) {
   const isDrawerOpen = open ?? isOpen ?? false
+  const isModal = variant === 'modal'
+  const panelRef = useRef<HTMLDivElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  const wasOpenRef = useRef(false)
   const bodyRef = useRef<HTMLDivElement>(null)
   const lockId = useId()
+
+  useEffect(() => {
+    if (isDrawerOpen && !wasOpenRef.current) {
+      previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      wasOpenRef.current = true
+      if (isModal) {
+        requestAnimationFrame(() => panelRef.current?.focus({ preventScroll: true }))
+      }
+    } else if (!isDrawerOpen && wasOpenRef.current) {
+      wasOpenRef.current = false
+      const prev = previousFocusRef.current
+      previousFocusRef.current = null
+      if (prev && prev.isConnected) {
+        requestAnimationFrame(() => prev.focus())
+      }
+    }
+  }, [isDrawerOpen, isModal])
 
   useEffect(() => {
     if (isDrawerOpen && bodyRef.current) {
@@ -77,31 +100,51 @@ export function Drawer({
   const slideX = position === 'right' ? '100%' : '-100%'
 
   const content = isDrawerOpen ? (
-    <div className="fixed inset-0 z-[999] overflow-hidden flex">
+    <div
+      className={clsx(
+        'fixed inset-0 z-[999] overflow-hidden flex',
+        isModal && 'items-center justify-center p-4 sm:p-6'
+      )}
+    >
       {/* Backdrop */}
       <div
         onClick={onClose}
         className="fixed inset-0 bg-black/60 backdrop-blur-xs"
       />
 
-      {/* Drawer Panel */}
+      {/* Drawer / Modal Panel */}
       <motion.div
-        initial={{ x: slideX }}
-        animate={{ x: 0 }}
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title || 'Details dialog'}
+        tabIndex={-1}
+        initial={isModal ? { opacity: 0, scale: 0.98 } : { x: slideX }}
+        animate={isModal ? { opacity: 1, scale: 1 } : { x: 0 }}
         transition={{ duration: 0.14, ease: 'easeOut' }}
+        onClick={(e) => e.stopPropagation()}
         style={{ width: 'min(960px, 94vw)', maxWidth: 'min(960px, 94vw)' }}
         className={clsx(
-          'relative z-10 w-full bg-[var(--bg-card)] border-l border-[var(--border)] shadow-2xl flex flex-col h-full overflow-hidden',
-          'max-sm:max-w-full max-sm:rounded-none',
-          position === 'right' ? 'sm:rounded-l-2xl' : 'sm:rounded-r-2xl',
-          position === 'right' ? 'ml-auto' : 'mr-auto'
+          'relative z-10 w-full bg-[var(--bg-card)] shadow-2xl flex flex-col overflow-hidden focus:outline-none',
+          isModal
+            ? 'max-h-[85vh] rounded-2xl border border-[var(--border)]'
+            : [
+                /* Side-drawer layout kept for callers using default variant='side' */
+                'h-full border-l border-[var(--border)] max-sm:max-w-full max-sm:rounded-none',
+                position === 'right' ? 'sm:rounded-l-2xl' : 'sm:rounded-r-2xl',
+                position === 'right' ? 'ml-auto' : 'mr-auto',
+              ]
         )}
       >
             {/* Fixed Header with prominent title, subtitle, and close button */}
             <div
               className={clsx(
                 'relative z-30 flex items-center justify-between px-6 sm:px-8 py-4 border-b border-[var(--border)] bg-[var(--bg-secondary)] shadow-sm shrink-0',
-                position === 'right' ? 'sm:rounded-tl-2xl' : 'sm:rounded-tr-2xl'
+                isModal
+                  ? 'rounded-t-2xl'
+                  : position === 'right'
+                    ? 'sm:rounded-tl-2xl'
+                    : 'sm:rounded-tr-2xl'
               )}
             >
               <div className="min-w-0 pr-4">

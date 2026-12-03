@@ -36,7 +36,33 @@ export function formatCount(val: number | null | undefined): string {
 /** Format percentage: always one decimal (e.g. 52.4%) */
 export function formatPct(val: number | null | undefined): string {
   if (val == null) return '—'
-  return `${val.toFixed(1)}%`
+  const n = typeof val === 'number' ? val : Number(val)
+  if (!Number.isFinite(n)) return '—'
+  return `${n.toFixed(1)}%`
+}
+
+/**
+ * Format months_delayed float into human-readable duration:
+ * - <= 0 -> zeroLabel ('On schedule' by default)
+ * - < 1 month -> rounded days using 30.4 days/month ('26 days', '1 day')
+ * - >= 1 month -> 1 decimal ('3.0 months'), or '1 month' when 1.0
+ */
+export function formatMonthsDelayed(
+  val: number | string | null | undefined,
+  options?: { zeroLabel?: string }
+): string {
+  const zeroLabel = options?.zeroLabel ?? 'On schedule'
+  if (val == null || val === '') return zeroLabel
+  const num = typeof val === 'number' ? val : parseFloat(String(val))
+  if (!Number.isFinite(num)) return String(val)
+  if (num <= 0) return zeroLabel
+  if (num < 1) {
+    const days = Math.round(num * 30.4)
+    if (days <= 0) return zeroLabel
+    return days === 1 ? '1 day' : `${days} days`
+  }
+  const roundedStr = num.toFixed(1)
+  return roundedStr === '1.0' ? '1 month' : `${roundedStr} months`
 }
 
 /** Normalize ISO timestamp string so naive UTC strings are parsed as UTC ('Z'). */
@@ -123,9 +149,11 @@ export function deltaArrow(val: number | null | undefined): string {
 export function deltaColorClass(val: number | null | undefined, isRiskMetric = false): string {
   if (val == null || Math.abs(val) < 0.0001) return 'text-slate-400 dark:text-slate-500'
   if (val > 0) {
-    return isRiskMetric ? 'text-rose-600 dark:text-rose-400 font-medium' : 'text-emerald-600 dark:text-emerald-400 font-medium'
+    /* return isRiskMetric ? 'text-rose-600 dark:text-rose-400 font-medium' : 'text-emerald-600 dark:text-emerald-400 font-medium' */
+    return isRiskMetric ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-teal-700 dark:text-teal-300 font-semibold'
   }
-  return isRiskMetric ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium'
+  /* return isRiskMetric ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium' */
+  return isRiskMetric ? 'text-teal-700 dark:text-teal-300 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'
 }
 
 export type MetricPolarity = 'good_when_higher' | 'bad_when_higher' | 'neutral'
@@ -151,13 +179,18 @@ export function getMetricPolarity(metricName: string): MetricPolarity {
 }
 
 export function getDeltaTextColor(val: number | null | undefined, polarity: MetricPolarity = 'good_when_higher'): string {
-  if (val == null || Math.abs(val) < 0.0001 || polarity === 'neutral') {
+  if (val == null || Math.abs(val) < 0.0001) {
     return 'text-slate-400 dark:text-slate-500 font-normal'
   }
-  if (polarity === 'bad_when_higher') {
-    return val > 0 ? 'text-rose-600 dark:text-rose-400 font-medium' : 'text-emerald-600 dark:text-emerald-400 font-medium'
+  if (polarity === 'neutral') {
+    return 'text-amber-600 dark:text-amber-400 font-semibold'
   }
-  return val > 0 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium'
+  if (polarity === 'bad_when_higher') {
+    /* return val > 0 ? 'text-rose-600 dark:text-rose-400 font-medium' : 'text-emerald-600 dark:text-emerald-400 font-medium' */
+    return val > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-teal-700 dark:text-teal-300 font-semibold'
+  }
+  /* return val > 0 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium' */
+  return val > 0 ? 'text-teal-700 dark:text-teal-300 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'
 }
 
 /** Legacy delta class compatibility */
@@ -171,24 +204,44 @@ export function deltaIcon(val: number): string {
   return deltaArrow(val)
 }
 
-/** Format delta value with sign and units */
+/** Format signed count with explicit +/- and thousands separator (never +- or --) */
+export function formatSignedCount(val: number | null | undefined): string {
+  if (val == null) return '—'
+  if (val === 0) return '0'
+  return val > 0 ? `+${formatCount(val)}` : `-${formatCount(Math.abs(val))}`
+}
+
+/** Format signed ACV ($M/$K) with explicit +/- */
+export function formatSignedACV(val: number | null | undefined): string {
+  if (val == null) return '—'
+  if (Math.abs(val) < 0.001) return '$0'
+  const abs = Math.abs(val)
+  const sign = val > 0 ? '+' : '-'
+  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`
+  if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(2)}K`
+  return `${sign}$${abs.toFixed(0)}`
+}
+
+/** Format compact signed ACV ($M/$0K) with explicit +/- */
+export function formatSignedACVM(val: number | null | undefined): string {
+  if (val == null) return '—'
+  if (Math.abs(val) < 0.001) return '$0'
+  return val > 0 ? `+${acvM(val)}` : acvM(val)
+}
+
+/** Format delta value with sign and units (count & amount carry independent signs, no arrow glitches) */
 export function formatDelta(
   val: number | null | undefined,
   isCurrency = true,
   countDelta?: number | null
 ): string {
-  if (val == null) return 'n/a'
-  const arrow = deltaArrow(val)
-  const sign = val >= 0 ? '+' : '-'
-  const abs = Math.abs(val)
-  const base = isCurrency ? formatACV(abs) : formatCount(abs)
-  const formatted = `${arrow}${sign}${base}`
+  if (val == null) return 'No baseline available'
+  const base = isCurrency ? formatSignedACV(val) : formatSignedCount(val)
   if (countDelta != null) {
-    const cSign = countDelta >= 0 ? '+' : ''
     const noun = Math.abs(countDelta) === 1 ? 'deal' : 'deals'
-    return `${formatted} (${cSign}${countDelta} ${noun})`
+    return `${base} (${formatSignedCount(countDelta)} ${noun})`
   }
-  return formatted
+  return base
 }
 
 /** Format Year-Month (e.g. "2026-01" -> "Jan 2026") */
@@ -300,4 +353,40 @@ export function getQuarterFromDate(dateStr?: string | null): string {
   const month = d.getMonth() + 1
   const q = Math.ceil(month / 3)
   return `Q${q}-${d.getFullYear()}`
+}
+
+/** Return true if period value represents all periods / unrestricted deals. */
+export function isAllPeriodsSelection(period?: string | null): boolean {
+  const lower = (period || '').trim().toLowerCase()
+  return ['all', 'all_open', 'all_open_deals', 'all_periods', 'all open deals', 'all periods'].includes(lower)
+}
+
+/** Human-readable period label matching the active top-bar selector. */
+export function formatSelectedPeriodLabel(period?: string | null, snapshotDate?: string | null): string {
+  const p = (period || 'current_quarter').trim()
+  const lower = p.toLowerCase()
+  const cq = getQuarterFromDate(snapshotDate)
+  if (lower === 'current_quarter' || lower === '') {
+    return cq ? `Current quarter (${cq})` : 'Current quarter'
+  }
+  if (lower === 'next_quarter') {
+    if (cq) {
+      const [qStr, yrStr] = cq.split('-')
+      const q = Number(qStr.replace('Q', ''))
+      const yr = Number(yrStr)
+      if (!isNaN(q) && !isNaN(yr)) {
+        const nq = q < 4 ? `Q${q + 1}-${yr}` : `Q1-${yr + 1}`
+        return `Next quarter (${nq})`
+      }
+    }
+    return 'Next quarter'
+  }
+  if (isAllPeriodsSelection(p)) {
+    return 'All periods'
+  }
+  const fyMatch = p.match(/^FY(\d{4})$/i)
+  if (fyMatch) {
+    return `Full year FY${fyMatch[1]}`
+  }
+  return p
 }

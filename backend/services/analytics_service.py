@@ -127,11 +127,28 @@ class AnalyticsService:
         scope: str = "all",
         include_deleted_lost: bool = False,
         types: Optional[list[str]] = None,
+        ctx: Optional[UserContext] = None,
+        filter_spec: Optional[Any] = None,
+        as_of_date: Optional[date] = None,
     ) -> list[Any]:
         from sqlalchemy import or_
         from backend.services.settings_service import SettingsService
         from backend.services.cache_service import analytics_cache
+        if filter_spec is not None:
+            res = ScopeService.resolve(
+                filter_spec,
+                snapshot=snapshot,
+                as_of_date=as_of_date or snapshot.snapshot_date,
+                db=self.db,
+            )
+            return analytics_cache.query_scoped_lite(self.db, snapshot.id, res.conditions)
         conds: list = []
+
+        if ctx and getattr(ctx, "is_kam", False):
+            owners = list(getattr(ctx, "all_owner_names", []) or [])
+            if len(owners) == 0:
+                return []
+            conds.append(Opportunity.opportunity_owner.in_(owners))
 
         if SettingsService.get_exclude_reconciliation_entry(self.db):
             conds.append(func.coalesce(Opportunity.is_reconciliation_entry, False) == False)
@@ -248,7 +265,7 @@ class AnalyticsService:
         if snap is None:
             return {}
 
-        opps = self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost)
+        opps = self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)
         df = _opps_to_df(opps)
 
         total_acv    = df["forecast_acv_amount"].sum() if not df.empty else 0.0
@@ -278,7 +295,7 @@ class AnalyticsService:
             is_monday = bool(snap.snapshot_date.weekday() == 0 and days_between == 3)
             compare_label = f"vs {yest_snap.snapshot_date.strftime('%a %d %b')}"
 
-            yest_opps = self._opps_for(yest_snap, scope=scope, include_deleted_lost=include_deleted_lost)
+            yest_opps = self._opps_for(yest_snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)
             yest_df   = _opps_to_df(yest_opps)
             yest_acv  = yest_df["forecast_acv_amount"].sum() if not yest_df.empty else 0.0
             yest_commit = yest_df[yest_df["forecast_category"] == "Commit"]["forecast_acv_amount"].sum() if not yest_df.empty else 0.0
@@ -354,9 +371,9 @@ class AnalyticsService:
         curr_fy = int(cq.split("-")[1]) if "-" in cq else snap_ref_date.year
         fy_periods = [f"Q{q}-{y}" for y in (curr_fy, curr_fy + 1) for q in range(1, 5)]
 
-        today_df = filter_expiry_scope(_opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost)), allowed_periods=fy_periods)
-        yest_df = filter_expiry_scope(_opps_to_df(self._opps_for(comp_snap, scope=scope, include_deleted_lost=include_deleted_lost)), allowed_periods=fy_periods) if comp_snap else pd.DataFrame()
-        lw_df = filter_expiry_scope(_opps_to_df(self._opps_for(lw_snap, scope=scope, include_deleted_lost=include_deleted_lost)), allowed_periods=fy_periods) if lw_snap else pd.DataFrame()
+        today_df = filter_expiry_scope(_opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)), allowed_periods=fy_periods)
+        yest_df = filter_expiry_scope(_opps_to_df(self._opps_for(comp_snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)), allowed_periods=fy_periods) if comp_snap else pd.DataFrame()
+        lw_df = filter_expiry_scope(_opps_to_df(self._opps_for(lw_snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)), allowed_periods=fy_periods) if lw_snap else pd.DataFrame()
 
         categories = [c for c in CANONICAL_FORECAST_CATEGORIES if c != "Blank"]
 
@@ -519,12 +536,20 @@ class AnalyticsService:
         compare_to: str | None = None,
         scope: str = "all",
         include_deleted_lost: bool = False,
+        filter_spec: Optional[Any] = None,
     ) -> dict:
         snap = self._resolve_snapshot(ctx, snapshot_id)
         if snap is None:
             return {}
 
-        opps = self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost)
+        opps = self._opps_for(
+            snap,
+            scope=scope,
+            include_deleted_lost=include_deleted_lost,
+            ctx=ctx,
+            filter_spec=filter_spec,
+            as_of_date=snap.snapshot_date,
+        )
         df = _opps_to_df(opps)
         if df.empty:
             return {"rows": [], "total_count": 0, "total_acv": 0.0, "history_trend": [], "changes": {}}
@@ -587,7 +612,14 @@ class AnalyticsService:
                 })
                 continue
 
-            s_opps = self._opps_for(s_item, scope=scope, include_deleted_lost=include_deleted_lost)
+            s_opps = self._opps_for(
+                s_item,
+                scope=scope,
+                include_deleted_lost=include_deleted_lost,
+                ctx=ctx,
+                filter_spec=filter_spec,
+                as_of_date=snap.snapshot_date,
+            )
             s_df = _opps_to_df(s_opps)
             s_counts = {st: 0 for st in canonical_statuses}
             s_acv = {st: 0.0 for st in canonical_statuses}
@@ -627,7 +659,14 @@ class AnalyticsService:
         newly_rejected = []
 
         if comp_snap:
-            comp_opps = self._opps_for(comp_snap, scope=scope, include_deleted_lost=include_deleted_lost)
+            comp_opps = self._opps_for(
+                comp_snap,
+                scope=scope,
+                include_deleted_lost=include_deleted_lost,
+                ctx=ctx,
+                filter_spec=filter_spec,
+                as_of_date=snap.snapshot_date,
+            )
             comp_map = {o.opportunity_id_18: o for o in comp_opps}
 
             for o in opps:
@@ -692,12 +731,20 @@ class AnalyticsService:
         mode: str = "as_in_excel",
         scope: str = "all",
         include_deleted_lost: bool = False,
+        filter_spec: Optional[Any] = None,
     ) -> dict:
         snap = self._resolve_snapshot(ctx, snapshot_id)
         if snap is None:
             return {}
 
-        opps = self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost)
+        opps = self._opps_for(
+            snap,
+            scope=scope,
+            include_deleted_lost=include_deleted_lost,
+            ctx=ctx,
+            filter_spec=filter_spec,
+            as_of_date=snap.snapshot_date,
+        )
         if not opps:
             return {"rows": [], "total": {}, "mode": mode}
 
@@ -822,7 +869,7 @@ class AnalyticsService:
         snap = self._resolve_snapshot(ctx, snapshot_id)
         if snap is None:
             return {}
-        df = _opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost))
+        df = _opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx))
         if df.empty:
             return {"rows": []}
 
@@ -852,7 +899,7 @@ class AnalyticsService:
             return {}
 
         from backend.utils.normalise import split_business_units
-        opps = self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost)
+        opps = self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)
         rows = []
         for o in opps:
             bus = split_business_units(o.business_unit_raw) or ["Unknown"]
@@ -980,7 +1027,7 @@ class AnalyticsService:
         if snap is None:
             return {"rows": [], "total_count": 0, "total_acv": 0.0, "by_quarter": {}}
 
-        df = _opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost))
+        df = _opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx))
         if df.empty:
             return {"rows": [], "total_count": 0, "total_acv": 0.0, "by_quarter": {}}
 
@@ -1029,7 +1076,7 @@ class AnalyticsService:
         snap = self._resolve_snapshot(ctx, snapshot_id)
         if snap is None:
             return {"rows": []}
-        df = _opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost))
+        df = _opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx))
         if df.empty:
             return {"rows": []}
 
@@ -1083,6 +1130,7 @@ class AnalyticsService:
         to_date: date,
         scope: str = "all",
         include_deleted_lost: bool = False,
+        filter_spec: Optional[Any] = None,
     ) -> dict:
         from_snap = self.get_snapshot_by_date(ctx, from_date)
         to_snap = self.get_snapshot_by_date(ctx, to_date)
@@ -1095,8 +1143,22 @@ class AnalyticsService:
                 "to_found": to_snap is not None,
             }
 
-        from_opps = self._opps_for(from_snap, scope=scope, include_deleted_lost=include_deleted_lost)
-        to_opps = self._opps_for(to_snap, scope=scope, include_deleted_lost=include_deleted_lost)
+        from_opps = self._opps_for(
+            from_snap,
+            scope=scope,
+            include_deleted_lost=include_deleted_lost,
+            ctx=ctx,
+            filter_spec=filter_spec,
+            as_of_date=to_snap.snapshot_date,
+        )
+        to_opps = self._opps_for(
+            to_snap,
+            scope=scope,
+            include_deleted_lost=include_deleted_lost,
+            ctx=ctx,
+            filter_spec=filter_spec,
+            as_of_date=to_snap.snapshot_date,
+        )
         from_df = _opps_to_df(from_opps)
         to_df = _opps_to_df(to_opps)
 
@@ -1704,7 +1766,7 @@ class AnalyticsService:
             .order_by(UploadSnapshot.snapshot_date.desc())
             .first()
         )
-        lw_df = _opps_to_df(self._opps_for(lw_snap, scope=scope, include_deleted_lost=include_deleted_lost)) if lw_snap else pd.DataFrame()
+        lw_df = _opps_to_df(self._opps_for(lw_snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)) if lw_snap else pd.DataFrame()
         lw_total_acv = float(lw_df["forecast_acv_amount"].sum()) if not lw_df.empty else None
         lw_total_count = len(lw_df) if not lw_df.empty else None
 
@@ -1725,7 +1787,7 @@ class AnalyticsService:
         )
         snap_points_map = defaultdict(list)
         for s in all_snaps:
-            s_df = _opps_to_df(self._opps_for(s, scope=scope, include_deleted_lost=include_deleted_lost))
+            s_df = _opps_to_df(self._opps_for(s, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx))
             dt = s.snapshot_date.isoformat()
             if not s_df.empty:
                 s_tot_acv = float(s_df["forecast_acv_amount"].sum())
@@ -1874,6 +1936,7 @@ class AnalyticsService:
             "kpi_strip": kpi_strip,
             "waterfall": waterfall,
             "biggest_movers": biggest_movers,
+            "all_acv_movers": movers_candidates,
             "needs_attention": attention_list,
             "needs_attention_summary": attention_summary,
             "forecast_category": fc_list,
@@ -1905,15 +1968,15 @@ class AnalyticsService:
         if compare_snap is None:
             compare_snap = self._get_adjacent_snapshot(snap, days_back=1)
 
-        df_curr = _opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost))
-        df_prev = _opps_to_df(self._opps_for(compare_snap, scope=scope, include_deleted_lost=include_deleted_lost)) if compare_snap else pd.DataFrame()
+        df_curr = _opps_to_df(self._opps_for(snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx))
+        df_prev = _opps_to_df(self._opps_for(compare_snap, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)) if compare_snap else pd.DataFrame()
 
         all_snaps = (
             self.db.query(UploadSnapshot)
             .order_by(UploadSnapshot.snapshot_date.asc())
             .all()
         )
-        snap_dfs = {s.id: _opps_to_df(self._opps_for(s, scope=scope, include_deleted_lost=include_deleted_lost)) for s in all_snaps}
+        snap_dfs = {s.id: _opps_to_df(self._opps_for(s, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)) for s in all_snaps}
 
         if df_curr.empty:
             return {"regions": [], "total_acv": 0.0, "total_count": 0, "mode": mode}
@@ -2091,7 +2154,7 @@ class AnalyticsService:
         for s in snapshots:
             if not self.is_scope_available(s.id, scope):
                 continue
-            opps = self._opps_for(s, scope=scope, include_deleted_lost=include_deleted_lost)
+            opps = self._opps_for(s, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)
             tot_acv = sum(float(o.forecast_acv_amount or 0) for o in opps)
             if prev_val is not None and prev_date is not None:
                 days_diff = max(1, (s.snapshot_date - prev_date).days)
@@ -2182,7 +2245,7 @@ class AnalyticsService:
                 prev_tot_cnt = None
                 continue
 
-            opps = self._opps_for(s, scope=scope, include_deleted_lost=include_deleted_lost)
+            opps = self._opps_for(s, scope=scope, include_deleted_lost=include_deleted_lost, ctx=ctx)
             df = _opps_to_df(opps)
             tot_acv = round(float(df["forecast_acv_amount"].sum()), 2) if not df.empty else 0.0
             tot_cnt = len(df)

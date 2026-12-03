@@ -294,16 +294,19 @@ export default function Topbar() {
     setDownloadingFormat(type)
     setDownloadOpen(false)
     try {
-      if (currentUser?.role === 'kam') {
-        const kamType = type === 'xlsx' ? 'pptx' : (type as 'pptx' | 'pdf')
-        const typesStr = globalFilters.types?.length ? globalFilters.types.join(',') : undefined
-        const { filename } = await downloadKamReport(kamType, {
-          as_of: activeSnap?.snapshot_date,
-          period: globalFilters.period,
-          types: typesStr,
-          compare: compareSnap?.snapshot_date,
-        })
-        showToast.success('Report downloaded', filename)
+      if (type === 'pdf') {
+        if (currentUser?.role === 'kam') {
+          const typesStr = globalFilters.types?.length ? globalFilters.types.join(',') : undefined
+          const { filename } = await downloadKamReport('pdf', {
+            as_of: activeSnap?.snapshot_date,
+            period: globalFilters.period,
+            types: typesStr,
+            compare: compareSnap?.snapshot_date,
+          })
+          showToast.success('Report downloaded', filename)
+        } else {
+          window.open(`${appBase}executive`, '_blank', 'noopener,noreferrer')
+        }
       } else {
         const { filename } = await downloadReport(type as 'pptx' | 'xlsx', activeSnapshotId, compareSnapshotId, scope)
         showToast.success('Report downloaded', filename)
@@ -906,7 +909,7 @@ export default function Topbar() {
                 onClick={() => setDownloadOpen(!downloadOpen)}
                 className="h-9 px-2 xl:px-2.5 rounded-md text-xs font-medium bg-[#12284C] text-white hover:bg-[#1B365D] border border-transparent transition-colors focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
                 id="topbar-download-btn"
-                title={currentUser?.role === 'kam' ? 'My report' : 'Download report'}
+                title="Download report"
               >
                 {downloadingFormat ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
@@ -920,8 +923,6 @@ export default function Topbar() {
                       : downloadingFormat === 'pdf'
                       ? 'Generating PDF...'
                       : 'Generating Excel...'
-                    : currentUser?.role === 'kam'
-                    ? 'My report'
                     : 'Download report'}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 opacity-80 flex-shrink-0 hidden sm:inline" />
@@ -929,48 +930,7 @@ export default function Topbar() {
 
               {downloadOpen && (
                 <div className="absolute right-0 mt-1 w-64 rounded-xl bg-[var(--bg-card)] border border-[var(--border)] shadow-xl p-1.5 z-[100] divide-y divide-[var(--border)]">
-                  {currentUser?.role === 'kam' ? (
-                    <div className="py-1">
-                      <p className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                        My Portfolio Report
-                      </p>
-                      <button
-                        type="button"
-                        disabled={!!downloadingFormat}
-                        onClick={() => handleDownload('pdf')}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        id="topbar-download-pdf-btn"
-                      >
-                        {downloadingFormat === 'pdf' ? (
-                          <Loader2 className="w-4 h-4 text-rose-500 animate-spin flex-shrink-0" />
-                        ) : (
-                          <FileText className="w-4 h-4 text-rose-500 flex-shrink-0" />
-                        )}
-                        <div className="flex-1">
-                          <p className="font-medium">PDF (.pdf)</p>
-                          <p className="text-[10px] text-[var(--text-muted)]">Branded executive summary</p>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!!downloadingFormat}
-                        onClick={() => handleDownload('pptx')}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        id="topbar-download-pptx-btn"
-                      >
-                        {downloadingFormat === 'pptx' ? (
-                          <Loader2 className="w-4 h-4 text-amber-500 animate-spin flex-shrink-0" />
-                        ) : (
-                          <Presentation className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                        )}
-                        <div className="flex-1">
-                          <p className="font-medium">PowerPoint (.pptx)</p>
-                          <p className="text-[10px] text-[var(--text-muted)]">My portfolio deck (5 slides)</p>
-                        </div>
-                      </button>
-                    </div>
-                  ) : (() => {
+                  {(() => {
                     const salesTypesList: any[] = Array.isArray(filterOpts?.sales_types) ? filterOpts.sales_types : []
                     const hasMultipleSalesTypes = salesTypesList.length > 1
                     const singleSalesTypeName = salesTypesList[0]?.label || 'Renewals'
@@ -995,7 +955,9 @@ export default function Topbar() {
                             <div className="flex-1">
                               <p className="font-semibold">PowerPoint (.pptx)</p>
                               <p className="text-xs text-[var(--text-muted)]">
-                                {singleSalesTypeName} deck (24 slides)
+                                {currentUser?.role === 'kam'
+                                  ? `${singleSalesTypeName} KAM summary deck`
+                                  : `${singleSalesTypeName} deck (24 slides)`}
                               </p>
                             </div>
                           </button>
@@ -1019,6 +981,28 @@ export default function Topbar() {
                               </p>
                             </div>
                           </button>
+
+                          {currentUser?.role === 'kam' && (
+                            <button
+                              type="button"
+                              disabled={!!downloadingFormat}
+                              onClick={() => handleDownload('pdf')}
+                              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-left text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              id="topbar-download-pdf-btn"
+                            >
+                              {downloadingFormat === 'pdf' ? (
+                                <Loader2 className="w-4 h-4 text-rose-500 animate-spin flex-shrink-0" />
+                              ) : (
+                                <FileText className="w-4 h-4 text-rose-500 flex-shrink-0" />
+                              )}
+                              <div className="flex-1">
+                                <p className="font-semibold">PDF (.pdf)</p>
+                                <p className="text-xs text-[var(--text-muted)]">
+                                  Branded portfolio summary
+                                </p>
+                              </div>
+                            </button>
+                          )}
                         </div>
 
                         {hasMultipleSalesTypes && (
@@ -1037,7 +1021,7 @@ export default function Topbar() {
                               <div className="flex-1">
                                 <p className="font-semibold">PowerPoint (Full sheet)</p>
                                 <p className="text-xs text-[var(--text-muted)]">
-                                  24 slides · {salesTypesList.map((s: any) => s.label).join(' & ')}
+                                  {currentUser?.role === 'kam' ? 'KAM summary deck' : '24 slides'} · {salesTypesList.map((s: any) => s.label).join(' & ')}
                                 </p>
                               </div>
                             </button>
@@ -1214,7 +1198,9 @@ export default function Topbar() {
         <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex items-center gap-2 text-xs border-t border-[var(--border)] bg-[var(--bg-secondary)]/30" id="filter-bar-explorer-scope-note">
           <Info className="w-3.5 h-3.5 text-[#00A3AD] flex-shrink-0" />
           <span className="font-medium text-[var(--text-secondary)]">
-            Showing the full Excel sheet. Use the filters below.
+            {currentUser?.role === 'kam'
+              ? 'Showing your active portfolio deals across all periods. Use the filters below.'
+              : 'Showing the full Excel sheet. Use the filters below.'}
           </span>
         </div>
       )}

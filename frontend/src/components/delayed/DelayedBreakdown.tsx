@@ -47,7 +47,8 @@ export default function DelayedBreakdown({
       data: laterCat,
       isOverdue: false,
       kind: 'delayed_ahead',
-      deltaKind: 'delayed_ahead',
+      // deltaKind: 'delayed_ahead',
+      deltaKind: 'delayed_ahead_delta',
       baselineLabel: 'Since start of period',
     },
   ]
@@ -64,8 +65,9 @@ export default function DelayedBreakdown({
       return (
         <div className="p-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)] opacity-60 cursor-default">
           <div className="text-[10px] font-semibold text-[var(--text-muted)] truncate">{label}</div>
-          <div className="font-bold text-xs text-slate-400 dark:text-slate-500 tabular-nums">n/a</div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500">n/a</div>
+          <div className="font-bold text-xs text-slate-400 dark:text-slate-500 tabular-nums mt-0.5">
+            {isFuture ? 'n/a' : 'No baseline available'}
+          </div>
         </div>
       )
     }
@@ -79,35 +81,33 @@ export default function DelayedBreakdown({
     let countText = '0 deals'
     let acvColor = 'text-slate-400 dark:text-slate-500 font-normal'
     let countColor = 'text-slate-400 dark:text-slate-500 font-normal'
-    let arrow = ''
 
     if (hasDeals) {
-      acvColor = getDeltaTextColor(delta.acv, polarity)
-      countColor = getDeltaTextColor(delta.count, polarity)
+      const acvNum = delta.acv || 0
+      const cntNum = delta.count || 0
+      const dirVal = acvNum !== 0 ? acvNum : cntNum
+      acvColor = getDeltaTextColor(acvNum !== 0 ? acvNum : dirVal, polarity)
+      countColor = getDeltaTextColor(cntNum !== 0 ? cntNum : dirVal, polarity)
 
-      const acvSign = (delta.acv || 0) > 0 ? '+' : (delta.acv || 0) < 0 ? '-' : ''
-      acvText = `${acvSign}${acvM(absAcv)}`
+      const acvSign = acvNum > 0 ? '+' : acvNum < 0 ? '-' : ''
+      acvText = acvNum === 0 ? '$0' : `${acvSign}${acvM(absAcv)}`
 
-      const cntSign = (delta.count || 0) > 0 ? '+' : (delta.count || 0) < 0 ? '-' : ''
-      countText = `${cntSign}${absCount} ${absCount === 1 ? 'deal' : 'deals'}`
-
-      if (polarity !== 'neutral') {
-        if (delta.acv > 0 || delta.count > 0) arrow = '↑ '
-        else if (delta.acv < 0 || delta.count < 0) arrow = '↓ '
-      }
+      const cntSign = cntNum > 0 ? '+' : cntNum < 0 ? '-' : ''
+      countText = cntNum === 0 ? '0 deals' : `${cntSign}${absCount} ${absCount === 1 ? 'deal' : 'deals'}`
     }
 
     return (
       <div
-        className={`p-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)] transition-colors ${
-          hasDeals ? 'cursor-pointer hover:border-[var(--brand-teal)]' : 'cursor-default opacity-70'
-        }`}
-        onClick={() => hasDeals && onBoxClick()}
-        title={hasDeals ? `Click to view deals changed (${drawerTitle})` : `No deals changed ${dateLabel}`}
+        className="p-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)] transition-colors cursor-pointer hover:border-[var(--brand-teal)]"
+        onClick={(e) => {
+          e.stopPropagation()
+          onBoxClick()
+        }}
+        title={`Click to view deals changed (${drawerTitle})`}
       >
         <div className="text-[10px] font-semibold text-[var(--text-muted)] truncate">{label}</div>
         <div className={`font-bold text-xs tabular-nums ${acvColor}`}>
-          {arrow}{acvText}
+          {acvText}
         </div>
         <div className={`text-[10px] tabular-nums ${countColor}`}>{countText}</div>
       </div>
@@ -146,8 +146,8 @@ export default function DelayedBreakdown({
           const lwCnt = Math.abs(lwDelta?.count || 0)
           const lwAcv = Math.abs(lwDelta?.acv || 0)
 
-          const yTitle = `${c.title} · vs yesterday (${yCnt} ${yCnt === 1 ? 'deal' : 'deals'} · ${acvM(yAcv)})`
-          const lwTitle = `${c.title} · vs last week (${lwCnt} ${lwCnt === 1 ? 'deal' : 'deals'} · ${acvM(lwAcv)})`
+          const yTitle = `Changed deals - ${c.title} vs yesterday`
+          const lwTitle = `Changed deals - ${c.title} vs last week`
 
           return (
             <div

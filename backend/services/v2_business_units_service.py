@@ -367,7 +367,8 @@ class V2BusinessUnitsService:
                             "forecast_category": o.forecast_category,
                             "forecast_acv_amount": float(o.forecast_acv_amount or 0.0),
                             "business_unit_primary": o.business_unit_primary,
-                            "business_unit": o.business_unit_primary,
+                            "business_unit_raw": o.business_unit_raw,
+                            "business_unit": o.business_unit_raw or o.business_unit_primary,
                             "approval_status": o.approval_status,
                             "close_date": o.close_date.isoformat() if hasattr(o.close_date, "isoformat") else str(o.close_date) if o.close_date else None,
                             "type": (o.extra_attributes or {}).get("Type") or (o.extra_attributes or {}).get("type"),
@@ -552,11 +553,13 @@ class V2BusinessUnitsService:
         exclude_deleted_lost: bool = False,
         include_deleted_lost: Optional[bool] = None,
         kind: Optional[str] = None,
+        compare: Optional[str] = None,
         filter_spec: Optional[ScopeService.FilterSpec] = None,
     ) -> dict:
         fs = self._build_filter_spec(
             filter_spec=filter_spec,
             as_of=as_of,
+            compare=compare,
             period=period,
             bu=bu,
             category=category,
@@ -601,7 +604,8 @@ class V2BusinessUnitsService:
                             "forecast_category": o.forecast_category,
                             "forecast_acv_amount": float(o.forecast_acv_amount or 0.0),
                             "business_unit_primary": o.business_unit_primary,
-                            "business_unit": o.business_unit_primary,
+                            "business_unit_raw": o.business_unit_raw,
+                            "business_unit": o.business_unit_raw or o.business_unit_primary,
                             "approval_status": o.approval_status,
                             "close_date": o.close_date.isoformat() if hasattr(o.close_date, "isoformat") else str(o.close_date) if o.close_date else None,
                             "type": raw_tp,
@@ -615,6 +619,35 @@ class V2BusinessUnitsService:
                 "acv": round(sum(d["forecast_acv_amount"] for d in deals), 2),
                 "filters_applied": res.filters_applied,
                 "deals": deals
+            }
+
+        if kind in ("delta_yesterday", "delta_lastweek") or compare in ("yesterday", "last_week"):
+            from backend.services.diff_helper import build_delta_diff
+            is_lw = (kind == "delta_lastweek") or (compare == "last_week")
+            prev_snap = self._lastweek_snap(snap) if is_lw else self._yesterday_snap(snap)
+            if not prev_snap:
+                return {"count": 0, "acv": 0.0, "no_baseline": True, "filters_applied": res.filters_applied, "deals": []}
+            prev_opps, _ = self._scoped_opps(prev_snap, filter_spec=fs, target_date=eff_as_of_date)
+            full_fs = fs.model_copy()
+            full_fs.business_units = []
+            full_fs.forecast_categories = []
+            full_fs.approval_statuses = []
+            full_curr_opps, _ = self._scoped_opps(snap, filter_spec=full_fs, target_date=eff_as_of_date)
+            full_prev_opps, _ = self._scoped_opps(prev_snap, filter_spec=full_fs, target_date=eff_as_of_date)
+            slice_name = bu or category or str(res.data_slice or "Business Units")
+            diff_res = build_delta_diff(
+                opps,
+                prev_opps,
+                full_curr_rows=full_curr_opps,
+                full_prev_rows=full_prev_opps,
+                slice_label=slice_name,
+            )
+            return {
+                "count": diff_res["count"],
+                "acv": diff_res["acv"],
+                "filters_applied": res.filters_applied,
+                "delta_groups": diff_res["delta_groups"],
+                "deals": diff_res["deals"],
             }
 
         from backend.services.deal_serializer import serialize_opportunity

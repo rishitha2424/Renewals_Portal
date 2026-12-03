@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import Optional, List
 
 from backend.database import get_db
-from backend.services.context import UserContext, get_user_context, require_management_or_admin
+from backend.services.context import UserContext, get_user_context, require_portal_access
 from backend.services.v2_regions_service import V2RegionsService
 from backend.services.scopes import FilterSpec
 from backend.routers.deps import get_filter_spec
@@ -11,7 +11,7 @@ from backend.routers.deps import get_filter_spec
 router = APIRouter(
     prefix="/api/v2/regions",
     tags=["v2-regions"],
-    dependencies=[Depends(require_management_or_admin)],
+    dependencies=[Depends(require_portal_access)],
 )
 
 
@@ -71,6 +71,7 @@ def get_region_deals(
     delayed: bool = Query(False),
     as_of: str = Query(""),
     kind: str = Query(""),
+    compare: str = Query(""),
     filter_spec: FilterSpec = Depends(get_filter_spec),
     svc: V2RegionsService = Depends(_svc),
     ctx: UserContext = Depends(get_user_context)
@@ -87,6 +88,7 @@ def get_region_deals(
         delayed=delayed,
         as_of=as_of,
         kind=kind,
+        compare=compare,
         filter_spec=filter_spec,
     )
 

@@ -23,6 +23,7 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font, PatternFill
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from backend.utils.formatters import format_months_delayed
 
 from backend.models.opportunity import Opportunity
 from backend.models.snapshot import UploadSnapshot
@@ -83,6 +84,7 @@ class FullExcelExportService:
         opp_ids: list[str] | None = None,
         export_format: str = "xlsx",
         user_context: Optional[Any] = None,
+        include_contacts: Optional[bool] = None,
     ) -> tuple[io.BytesIO, str, str]:
         """
         Generate export for a snapshot in either 'xlsx' or 'csv' format.
@@ -97,8 +99,14 @@ class FullExcelExportService:
         if not snap:
             raise ValueError("No snapshot found for export.")
 
-        # 1. Retrieve opportunities
+        # 1. Retrieve opportunities (enforce KAM isolation if applicable)
         q = self.db.query(Opportunity).filter(Opportunity.snapshot_id == snap.id)
+        if user_context and getattr(user_context, "is_kam", False):
+            owners = list(getattr(user_context, "all_owner_names", []) or [])
+            if len(owners) == 0:
+                q = q.filter(Opportunity.id == "no_access_kam_unassigned")
+            else:
+                q = q.filter(Opportunity.opportunity_owner.in_(owners))
         if opp_ids is not None:
             clean_ids = [str(i).strip() for i in opp_ids if str(i).strip()]
             q = q.filter(Opportunity.opportunity_id_18.in_(clean_ids))
@@ -130,6 +138,29 @@ class FullExcelExportService:
         all_opp_ids = [o.opportunity_id_18 for o in opps if o.opportunity_id_18]
         deal_annots = self.annot_svc.enrich_deals_with_annotations(all_opp_ids, user_context=user_context)
 
+        # 5. Fetch customer contacts if enabled or present
+        should_include_contacts = False
+        contact_header: Optional[str] = None
+        contact_values_by_opp: dict[str, str] = {}
+        try:
+            from backend.services.customer_contact_service import (
+                CustomerContactService,
+                CUSTOMER_CONTACT_COLUMN_NAME,
+                format_contacts_cell,
+            )
+            contact_svc = CustomerContactService(self.db)
+            should_include_contacts = bool(include_contacts) if include_contacts is not None else contact_svc.has_any_contacts()
+            if should_include_contacts:
+                contact_header = CUSTOMER_CONTACT_COLUMN_NAME
+                contacts_map = contact_svc.resolve_contacts_map_for_deals(
+                    [(o.opportunity_id_18, o.account_name) for o in opps]
+                )
+                for oid, c_list in contacts_map.items():
+                    contact_values_by_opp[oid] = format_contacts_cell(c_list)
+        except Exception:
+            contact_header = None
+            contact_values_by_opp = {}
+
         # Header definitions: original columns followed by added custom columns
         custom_header_labels: list[str] = []
         for cc in custom_cols:
@@ -149,6 +180,8 @@ class FullExcelExportService:
                 custom_headers=custom_header_labels,
                 opps=opps,
                 deal_annots=deal_annots,
+                contact_header=contact_header,
+                contact_values_by_opp=contact_values_by_opp,
             )
         else:
             return self._build_xlsx(
@@ -158,6 +191,8 @@ class FullExcelExportService:
                 custom_headers=custom_header_labels,
                 opps=opps,
                 deal_annots=deal_annots,
+                contact_header=contact_header,
+                contact_values_by_opp=contact_values_by_opp,
             )
 
     def _build_xlsx(
@@ -168,6 +203,8 @@ class FullExcelExportService:
         custom_headers: list[str],
         opps: list[Opportunity],
         deal_annots: dict[str, dict[str, Any]],
+        contact_header: Optional[str] = None,
+        contact_values_by_opp: Optional[dict[str, str]] = None,
     ) -> tuple[io.BytesIO, str, str]:
         wb = openpyxl.Workbook(write_only=True)
         ws = wb.create_sheet(title="today")
@@ -182,6 +219,12 @@ class FullExcelExportService:
 
         for c_label in custom_headers:
             cell = WriteOnlyCell(ws, value=c_label)
+            cell.fill = CUSTOM_FILL
+            cell.font = GOLD_FONT
+            header_row.append(cell)
+
+        if contact_header:
+            cell = WriteOnlyCell(ws, value=contact_header)
             cell.fill = CUSTOM_FILL
             cell.font = GOLD_FONT
             header_row.append(cell)
@@ -202,6 +245,8 @@ class FullExcelExportService:
                 if c_name in ("Forecast Category", "Opportunity Approval Status", "Approval Status"):
                     if val is None or str(val).strip().lower() in ("blank", "not yet proposed", "nan", "none", ""):
                         val = ""
+                elif c_name and ("months delayed" in c_name.lower() or c_name.strip() == "months_delayed"):
+                    val = "" if (val is None or str(val).strip() == "") else format_months_delayed(val, zero_label="On schedule")
 
                 row_cells.append(self._format_cell_value(val))
 
@@ -209,6 +254,10 @@ class FullExcelExportService:
             for cc in custom_cols:
                 val = annots.get(cc.key, {}).get("value")
                 row_cells.append(self._format_cell_value(val))
+
+            if contact_header:
+                c_val = (contact_values_by_opp or {}).get(opp_id, "")
+                row_cells.append(self._format_cell_value(c_val))
 
             ws.append(row_cells)
 
@@ -228,12 +277,16 @@ class FullExcelExportService:
         custom_headers: list[str],
         opps: list[Opportunity],
         deal_annots: dict[str, dict[str, Any]],
+        contact_header: Optional[str] = None,
+        contact_values_by_opp: Optional[dict[str, str]] = None,
     ) -> tuple[io.BytesIO, str, str]:
         string_buf = io.StringIO()
         writer = csv.writer(string_buf, quoting=csv.QUOTE_MINIMAL)
 
         # Headers
         all_headers = list(col_order) + list(custom_headers)
+        if contact_header:
+            all_headers.append(contact_header)
         writer.writerow(all_headers)
 
         # Data Rows
@@ -249,12 +302,18 @@ class FullExcelExportService:
                 if c_name in ("Forecast Category", "Opportunity Approval Status", "Approval Status"):
                     if val is None or str(val).strip().lower() in ("blank", "not yet proposed", "nan", "none", ""):
                         val = ""
+                elif c_name and ("months delayed" in c_name.lower() or c_name.strip() == "months_delayed"):
+                    val = "" if (val is None or str(val).strip() == "") else format_months_delayed(val, zero_label="On schedule")
                 row_values.append(self._format_csv_value(val))
 
             # Custom columns
             for cc in custom_cols:
                 val = annots.get(cc.key, {}).get("value")
                 row_values.append(self._format_csv_value(val))
+
+            if contact_header:
+                c_val = (contact_values_by_opp or {}).get(opp_id, "")
+                row_values.append(self._format_csv_value(c_val))
 
             writer.writerow(row_values)
 

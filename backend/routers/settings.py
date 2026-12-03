@@ -111,7 +111,20 @@ def get_not_submitted_notice(
     db: Session = Depends(get_db),
     ctx: UserContext = Depends(require_authenticated),
 ):
-    """Return the active Not Submitted SFDC pending-update notice for viewers across the portal."""
+    """Return the active Not Submitted SFDC pending-update notice for management/admin users (hidden from KAM)."""
+    if ctx and ctx.is_kam:
+        return {
+            "enabled": False,
+            "count": 0,
+            "acv_amount": 0.0,
+            "website_count": 0,
+            "website_acv": 0.0,
+            "custom_text": "",
+            "formatted_text": "",
+            "active_text": None,
+            "updated_at": None,
+            "updated_by": None,
+        }
     return SettingsService.get_not_submitted_notice(db)
 
 
