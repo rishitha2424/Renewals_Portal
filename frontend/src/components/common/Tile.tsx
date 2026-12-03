@@ -1,5 +1,5 @@
 import React from 'react'
-import { formatCount, formatACV, getMetricPolarity, getDeltaTextColor, MetricPolarity } from '@/utils/format'
+import { formatCount, formatACV, formatSignedCount, formatSignedACV, getMetricPolarity, getDeltaTextColor, MetricPolarity } from '@/utils/format'
 import { ConceptTone, CONCEPT_COLORS, resolveConceptTone } from '@/design/conceptColors'
 
 export interface DeltaValue {
@@ -11,6 +11,7 @@ export interface DeltaValue {
 export interface TileProps {
   id?: string
   title: string
+  titleAction?: React.ReactNode
   amount: React.ReactNode
   count?: number | string | null
   dealsLabel?: string
@@ -26,6 +27,8 @@ export interface TileProps {
   isNA?: boolean
   onClick?: () => void
   onDealsClick?: (e: React.MouseEvent) => void
+  onDeltaYesterdayClick?: (e: React.MouseEvent | React.KeyboardEvent) => void
+  onDeltaLastWeekClick?: (e: React.MouseEvent | React.KeyboardEvent) => void
   viewDealsText?: string
   footer?: React.ReactNode
   className?: string
@@ -34,6 +37,7 @@ export interface TileProps {
 export const Tile: React.FC<TileProps> = ({
   id,
   title,
+  titleAction,
   amount,
   count,
   dealsLabel = 'deals',
@@ -49,6 +53,8 @@ export const Tile: React.FC<TileProps> = ({
   isNA,
   onClick,
   onDealsClick,
+  onDeltaYesterdayClick,
+  onDeltaLastWeekClick,
   viewDealsText,
   footer,
   className = '',
@@ -60,7 +66,8 @@ export const Tile: React.FC<TileProps> = ({
 
   const renderDeltaItem = (
     label: string,
-    delta: DeltaValue | null | undefined | React.ReactNode
+    delta: DeltaValue | null | undefined | React.ReactNode,
+    onDeltaClick?: (e: React.MouseEvent | React.KeyboardEvent) => void
   ) => {
     if (React.isValidElement(delta)) {
       return delta
@@ -69,42 +76,72 @@ export const Tile: React.FC<TileProps> = ({
     const d = delta as DeltaValue | null | undefined
     if (!d || (d.count == null && d.acv == null)) {
       return (
-        <div className="flex items-center justify-between text-xs sm:text-sm text-[var(--text-muted)] opacity-60">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex items-center justify-between text-xs sm:text-sm text-[var(--text-muted)] opacity-60 cursor-default"
+        >
           <span>{label}</span>
-          <span className="tabular-nums text-slate-400 dark:text-slate-500 font-normal">n/a</span>
+          <span className="tabular-nums text-slate-400 dark:text-slate-500 font-normal">No baseline available</span>
         </div>
       )
     }
 
     const countVal = d.count ?? 0
     const acvVal = d.acv ?? 0
-    const primaryVal = d.acv != null ? d.acv : d.count
+    const primaryVal = (d.acv != null && d.acv !== 0) ? d.acv : (d.count ?? 0)
+    const clickable = Boolean(onDeltaClick)
+
+    const countColor = countVal === 0 ? 'text-slate-500 dark:text-slate-400 font-medium' : getDeltaTextColor(countVal, resolvedPolarity)
+    const acvColor = acvVal === 0 ? 'text-slate-500 dark:text-slate-400 font-medium' : getDeltaTextColor(acvVal, resolvedPolarity)
+    const fallbackColor = getDeltaTextColor(primaryVal, resolvedPolarity)
 
     if (countVal === 0 && acvVal === 0) {
       return (
-        <div className="flex items-center justify-between text-xs sm:text-sm text-[var(--text-muted)] opacity-60">
+        <div
+          role={clickable ? 'button' : undefined}
+          tabIndex={clickable ? 0 : undefined}
+          onClick={(e) => {
+            e.stopPropagation()
+            onDeltaClick?.(e)
+          }}
+          onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onDeltaClick?.(e) } } : undefined}
+          className={`flex items-center justify-between text-xs sm:text-sm text-[var(--text-muted)] ${clickable ? 'cursor-pointer hover:underline' : 'opacity-75'}`}
+          title={clickable ? `Click to view deals changed (${label})` : undefined}
+        >
           <span>{label}</span>
-          <span className="tabular-nums">—</span>
+          <span className="tabular-nums text-slate-500 dark:text-slate-400 font-medium">
+            {d.acv != null && d.count != null ? '0 · $0' : d.acv != null ? '$0' : '0'}
+          </span>
         </div>
       )
     }
 
-    const colorClass = getDeltaTextColor(primaryVal, resolvedPolarity)
-    const sign = (v: number) => (v > 0 ? `+` : '')
-
-    let text = ''
-    if (d.acv != null && d.count != null) {
-      text = `${sign(countVal)}${formatCount(countVal)} · ${sign(acvVal)}${formatACV(acvVal)}`
-    } else if (d.acv != null) {
-      text = `${sign(acvVal)}${formatACV(acvVal)}`
-    } else {
-      text = `${sign(countVal)}${formatCount(countVal)}`
-    }
-
     return (
-      <div className="flex items-center justify-between text-xs sm:text-sm">
-        <span className="text-[var(--text-secondary)] font-medium">{label}</span>
-        <span className={`tabular-nums font-semibold ${colorClass}`}>{text}</span>
+      <div
+        role={clickable ? 'button' : undefined}
+        tabIndex={clickable ? 0 : undefined}
+        onClick={(e) => {
+          e.stopPropagation()
+          onDeltaClick?.(e)
+        }}
+        onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onDeltaClick?.(e) } } : undefined}
+        className={`flex items-center justify-between text-xs sm:text-sm ${
+          clickable ? 'cursor-pointer hover:underline rounded px-1 -mx-1 hover:bg-[var(--bg-secondary)] transition-colors' : ''
+        }`}
+        title={clickable ? `Click to view deals changed (${label})` : undefined}
+      >
+        <span className="text-[var(--text-muted)] font-normal">{label}</span>
+        {d.acv != null && d.count != null ? (
+          <span className="tabular-nums font-semibold">
+            <span className={countColor}>{formatSignedCount(countVal)}</span>
+            <span className="text-[var(--text-muted)] mx-1">·</span>
+            <span className={acvColor}>{formatSignedACV(acvVal)}</span>
+          </span>
+        ) : (
+          <span className={`tabular-nums font-semibold ${fallbackColor}`}>
+            {d.acv != null ? formatSignedACV(acvVal) : formatSignedCount(countVal)}
+          </span>
+        )}
       </div>
     )
   }
@@ -128,13 +165,16 @@ export const Tile: React.FC<TileProps> = ({
       <div className="space-y-2 w-full">
         {/* Title and Deals Badge Row */}
         <div className="flex justify-between items-center gap-2">
-          <span
-            className={`text-sm font-bold uppercase tracking-wider truncate ${accentColor ? '' : conceptDef.titleClass}`}
-            style={accentColor ? { color: accentColor } : undefined}
-            title={title}
-          >
-            {title}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`text-sm font-bold uppercase tracking-wider truncate ${accentColor ? '' : conceptDef.titleClass}`}
+              style={accentColor ? { color: accentColor } : undefined}
+              title={title}
+            >
+              {title}
+            </span>
+            {titleAction}
+          </div>
           {badge ? (
             <div className="flex-shrink-0">{badge}</div>
           ) : count != null ? (
@@ -186,14 +226,22 @@ export const Tile: React.FC<TileProps> = ({
             )}
           </div>
         )}
+
+        {/* Middle slot for footer (e.g. SFDC note) when bottom comparison rows exist */}
+        {footer && (deltaYesterday !== undefined || deltaLastWeek !== undefined) && (
+          <div className="pt-1.5 w-full">
+            {footer}
+          </div>
+        )}
       </div>
 
-      {/* Deltas / Comparison Footer */}
-      {(deltaYesterday !== undefined || deltaLastWeek !== undefined || footer) && (
-        <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-1.5 w-full">
-          {footer}
-          {deltaYesterday !== undefined && renderDeltaItem('vs yesterday', deltaYesterday)}
-          {deltaLastWeek !== undefined && renderDeltaItem('vs last week', deltaLastWeek)}
+      {/* Deltas / Comparison Footer (pinned to bottom so sibling KPI rows align)
+      {(deltaYesterday !== undefined || deltaLastWeek !== undefined || footer) && ( ... footer was below deltas ... )} */}
+      {(deltaYesterday !== undefined || deltaLastWeek !== undefined || (footer && deltaYesterday === undefined && deltaLastWeek === undefined)) && (
+        <div className="mt-auto pt-2.5 border-t border-[var(--border-subtle)] space-y-1.5 w-full">
+          {deltaYesterday !== undefined && renderDeltaItem('vs yesterday', deltaYesterday, onDeltaYesterdayClick)}
+          {deltaLastWeek !== undefined && renderDeltaItem('vs last week', deltaLastWeek, onDeltaLastWeekClick)}
+          {deltaYesterday === undefined && deltaLastWeek === undefined && footer}
         </div>
       )}
     </Component>

@@ -187,10 +187,16 @@ def test_notice_rbac_standard_formatting_and_audit_logs(notice_test_env):
         "* Note: $2.45M (14 deals) out of $1.20M (1 deal) have already been shared with customers and are pending SFDC upload."
     )
 
-    # Viewers now see active_text
+    # Management viewer now sees active_text; KAM sees disabled/empty (portfolio-wide numbers hidden for KAM)
+    client.cookies.clear()
+    client.cookies.set("auth_token", sign_session_token(notice_test_env["mgmt"]))
+    assert client.get("/api/settings/not-submitted-notice").json()["active_text"] == d1["active_text"]
+
     client.cookies.clear()
     client.cookies.set("auth_token", kam_tok)
-    assert client.get("/api/settings/not-submitted-notice").json()["active_text"] == d1["active_text"]
+    kam_notice = client.get("/api/settings/not-submitted-notice").json()
+    assert kam_notice["enabled"] is False
+    assert kam_notice["active_text"] is None
 
     # Admin updates with custom line (auto-prefixes * if missing and replaces placeholders)
     client.cookies.clear()

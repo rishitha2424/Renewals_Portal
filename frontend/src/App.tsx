@@ -16,9 +16,6 @@ import Settings from '@/pages/Settings'
 import LoadingScreen from '@/pages/LoadingScreen'
 import Login from '@/pages/auth/Login'
 import SetPassword from '@/pages/auth/SetPassword'
-import KamOverview from '@/pages/kam/KamOverview'
-import KamDealTracker from '@/pages/kam/KamDealTracker'
-import KamDeals from '@/pages/kam/KamDeals'
 import MessagesHub from '@/pages/MessagesHub'
 import CommentsLog from '@/pages/CommentsLog'
 import UserManagement from '@/pages/admin/UserManagement'
@@ -133,10 +130,10 @@ export default function App() {
         '/settings': 'Settings — Mobileum Horizon',
         '/executive': 'Executive Summary — Mobileum Horizon',
         '/login': 'Sign In — Mobileum Horizon',
-        '/kam/overview': 'My Portfolio — Mobileum Horizon',
-        '/kam/tracker': 'Deal Tracker — Mobileum Horizon',
-        '/tracker': 'Deal Tracker — Mobileum Horizon',
-        '/kam/deals': 'My Deals — Mobileum Horizon',
+        '/kam/overview': 'Overview — Mobileum Horizon',
+        '/kam/tracker': 'Expiry — Mobileum Horizon',
+        '/tracker': 'Expiry — Mobileum Horizon',
+        '/kam/deals': 'Data Explorer — Mobileum Horizon',
         '/messages': 'Messages Hub — Mobileum Horizon',
         '/comments-log': 'Comments Log — Mobileum Horizon',
         '/comments': 'Comments Log — Mobileum Horizon',
@@ -184,16 +181,7 @@ export default function App() {
             }
           />
           <Route element={<Shell />}>
-            <Route
-              path="/"
-              element={
-                currentUser?.role === 'kam' ? (
-                  <Navigate to="/kam/overview" replace />
-                ) : (
-                  <Dashboard />
-                )
-              }
-            />
+            <Route path="/" element={<Dashboard />} />
             <Route path="/expiry" element={<Expiry />} />
             <Route path="/approvals" element={<Approvals />} />
             <Route path="/business-units" element={<BusinessUnits />} />
@@ -202,14 +190,20 @@ export default function App() {
             <Route path="/delayed" element={<Delayed />} />
             <Route path="/opportunities" element={<Opportunities />} />
             <Route path="/explore" element={<Opportunities />} />
-            <Route path="/data-uploads" element={<DataUploads />} />
-            <Route path="/settings" element={<Settings />} />
+            <Route
+              path="/data-uploads"
+              element={currentUser?.role === 'kam' ? <Navigate to="/" replace /> : <DataUploads />}
+            />
+            <Route
+              path="/settings"
+              element={currentUser?.role === 'kam' ? <Navigate to="/" replace /> : <Settings />}
+            />
 
-            {/* KAM Portal Routes */}
-            <Route path="/kam/overview" element={<KamOverview />} />
-            <Route path="/kam/tracker" element={<KamDealTracker />} />
-            <Route path="/tracker" element={<Navigate to="/kam/tracker" replace />} />
-            <Route path="/kam/deals" element={<KamDeals />} />
+            {/* Legacy KAM URLs redirect to standardized Management-mirrored routes */}
+            <Route path="/kam/overview" element={<Navigate to="/" replace />} />
+            <Route path="/kam/tracker" element={<Navigate to="/expiry" replace />} />
+            <Route path="/tracker" element={<Navigate to="/expiry" replace />} />
+            <Route path="/kam/deals" element={<Navigate to="/opportunities" replace />} />
 
             {/* Messaging Hub */}
             <Route path="/messages" element={<MessagesHub />} />
@@ -222,8 +216,14 @@ export default function App() {
             <Route path="/notifications" element={<NotificationsPage />} />
 
             {/* Admin Governance Routes */}
-            <Route path="/admin/users" element={<UserManagement />} />
-            <Route path="/admin/email-outbox" element={<EmailOutbox />} />
+            <Route
+              path="/admin/users"
+              element={currentUser?.role === 'kam' ? <Navigate to="/" replace /> : <UserManagement />}
+            />
+            <Route
+              path="/admin/email-outbox"
+              element={currentUser?.role === 'kam' ? <Navigate to="/" replace /> : <EmailOutbox />}
+            />
 
             {/* Redirects from old routes */}
             <Route path="/upload" element={<Navigate to="/data-uploads" replace />} />

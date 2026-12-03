@@ -420,8 +420,10 @@ class V2ExpiryService:
         slippage: bool = False,
         period_type: str = "fiscal",
         kind: Optional[str] = None,
+        compare: Optional[str] = None,
+        grid_year: Optional[str] = None,
         filter_spec: Optional[ScopeService.FilterSpec] = None
-    ) -> list[dict]:
+    ) -> list[dict] | dict:
         eff_as_of = as_of or (filter_spec.as_of if filter_spec else None)
         snap = self._get_snapshot(ctx, eff_as_of)
         if not snap:
@@ -464,6 +466,47 @@ class V2ExpiryService:
         default_grid_quarters = [f"Q{q}-{y}" for y in [current_y_str, next_y_str] for q in range(1, 5)]
 
         period_col_attr = Opportunity.fiscal_period if period_type == "fiscal" else Opportunity.service_expiry_period
+        if grid_year:
+            grid_quarters = [f"Q{qi}-{grid_year}" for qi in range(1, 5)]
+        else:
+            grid_quarters = default_grid_quarters
+
+        if kind in ("delta_yesterday", "delta_lastweek") or compare in ("yesterday", "last_week"):
+            from backend.services.diff_helper import build_delta_diff
+            is_lw = (kind == "delta_lastweek") or (compare == "last_week")
+            prev_snap = self._get_snapshot(ctx, "last_week" if is_lw else "yesterday")
+            if not prev_snap:
+                return {"count": 0, "acv": 0.0, "no_baseline": True, "deals": []}
+
+            def _expiry_slice_opps(s_obj: UploadSnapshot, apply_filters: bool = True) -> list[Opportunity]:
+                r_s = ScopeService.resolve(fs_for_expiry, snapshot=s_obj, as_of_date=snap.snapshot_date, db=self.db)
+                qs = self.db.query(Opportunity).filter(Opportunity.snapshot_id == s_obj.id, *r_s.conditions)
+                if period_type == "fiscal":
+                    qs = qs.filter(Opportunity.sales_type == "Renewals")
+                if apply_filters:
+                    if quarter:
+                        qs = qs.filter(period_col_attr == quarter)
+                    elif not slippage:
+                        qs = qs.filter(period_col_attr.in_(grid_quarters))
+                    if category:
+                        if category in ("Blank", "Not yet proposed"):
+                            qs = qs.filter(or_(Opportunity.forecast_category == None, Opportunity.forecast_category == "", Opportunity.forecast_category == "Not yet proposed", Opportunity.forecast_category == "Blank", ~Opportunity.forecast_category.in_(["Closed", "Commit", "Best Case", "Pipeline"])))
+                        else:
+                            qs = qs.filter(Opportunity.forecast_category == category)
+                return qs.all()
+
+            curr_slice = _expiry_slice_opps(snap, apply_filters=True)
+            prev_slice = _expiry_slice_opps(prev_snap, apply_filters=True)
+            full_curr = _expiry_slice_opps(snap, apply_filters=False)
+            full_prev = _expiry_slice_opps(prev_snap, apply_filters=False)
+            label = quarter or category or (f"FY {grid_year}" if grid_year else "Expiry")
+            diff_res = build_delta_diff(curr_slice, prev_slice, full_curr_rows=full_curr, full_prev_rows=full_prev, slice_label=label)
+            return {
+                "count": diff_res["count"],
+                "acv": diff_res["acv"],
+                "delta_groups": diff_res["delta_groups"],
+                "deals": diff_res["deals"],
+            }
 
         if slippage or kind == "slippage":
             from backend.services.v2_delayed_service import V2DelayedService
@@ -484,7 +527,7 @@ class V2ExpiryService:
         if quarter:
             q = q.filter(period_col_attr == quarter)
         elif not slippage:
-            q = q.filter(period_col_attr.in_(default_grid_quarters))
+            q = q.filter(period_col_attr.in_(grid_quarters))
 
         if category:
             if category in ("Blank", "Not yet proposed"):

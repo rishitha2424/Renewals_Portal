@@ -40,6 +40,8 @@ export default function CommandPalette() {
   const { commandPaletteOpen, setCommandPaletteOpen, toggleDarkMode, darkMode, setSelectedOppId } =
     useAppStore()
   const { currentUser } = useAuthStore()
+  const isKam = currentUser?.role === 'kam'
+  const hideKamRegions = isKam && (currentUser?.kam_region_count ?? 0) < 2
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
   const [searchResults, setSearchResults] = useState<{
@@ -52,46 +54,33 @@ export default function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
 
-  // Base navigation commands based on user role
-  const isKam = currentUser?.role === 'kam'
-  const BASE_COMMANDS: CommandItem[] = isKam
-    ? [
-        { id: 'kam-overview', label: 'My Portfolio Overview', category: 'Navigation', icon: LayoutDashboard, to: '/kam/overview' },
-        { id: 'kam-deals', label: 'My Deals List', category: 'Navigation', icon: Table2, to: '/kam/deals' },
-        { id: 'messages', label: 'Messages Hub', category: 'Navigation', icon: MessageSquare, to: '/messages' },
-        {
-          id: 'theme',
-          label: darkMode ? 'Switch to Light Theme' : 'Switch to Dark Theme',
-          category: 'Actions',
-          icon: SunMoon,
-          action: toggleDarkMode,
-        },
-      ]
-    : [
-        { id: 'overview', label: 'Overview Dashboard', category: 'Navigation', icon: LayoutDashboard, to: '/' },
-        { id: 'executive', label: 'Executive Summary', category: 'Navigation', icon: Printer, to: '/executive' },
-        { id: 'regions', label: 'Regions', category: 'Navigation', icon: Globe2, to: '/regions' },
-        { id: 'bu', label: 'Business Units', category: 'Navigation', icon: Building2, to: '/business-units' },
-        { id: 'approvals', label: 'Approvals', category: 'Navigation', icon: CheckCircle2, to: '/approvals' },
-        { id: 'delayed', label: 'Delayed Renewals and Slippage', category: 'Navigation', icon: Clock, to: '/delayed' },
-        { id: 'expiry', label: 'Expiry Timeline', category: 'Navigation', icon: Calendar, to: '/expiry' },
-        { id: 'explore', label: 'Data Explorer', category: 'Navigation', icon: Table2, to: '/opportunities' },
-        { id: 'messages', label: 'Messages Hub', category: 'Navigation', icon: MessageSquare, to: '/messages' },
-        ...(currentUser?.role === 'admin'
-          ? [
-              { id: 'users', label: 'User Governance', category: 'Navigation' as const, icon: Users, to: '/admin/users' },
-              { id: 'email-outbox', label: 'Email Outbox', category: 'Navigation' as const, icon: Mail, to: '/admin/email-outbox' },
-              { id: 'data-uploads', label: 'Data Uploads', category: 'Navigation' as const, icon: Upload, to: '/data-uploads' },
-            ]
-          : []),
-        {
-          id: 'theme',
-          label: darkMode ? 'Switch to Light Theme' : 'Switch to Dark Theme',
-          category: 'Actions',
-          icon: SunMoon,
-          action: toggleDarkMode,
-        },
-      ]
+  // Base navigation commands based on user role (standardized navigation across Management and KAM)
+  const BASE_COMMANDS: CommandItem[] = [
+    { id: 'overview', label: 'Overview Dashboard', category: 'Navigation', icon: LayoutDashboard, to: '/' },
+    { id: 'executive', label: 'Executive Summary', category: 'Navigation', icon: Printer, to: '/executive' },
+    ...(!hideKamRegions ? [{ id: 'regions', label: 'Regions', category: 'Navigation' as const, icon: Globe2, to: '/regions' }] : []),
+    { id: 'bu', label: 'Business Units', category: 'Navigation', icon: Building2, to: '/business-units' },
+    { id: 'approvals', label: 'Approvals', category: 'Navigation', icon: CheckCircle2, to: '/approvals' },
+    { id: 'delayed', label: 'Delayed Renewals and Slippage', category: 'Navigation', icon: Clock, to: '/delayed' },
+    { id: 'expiry', label: 'Expiry Timeline', category: 'Navigation', icon: Calendar, to: '/expiry' },
+    { id: 'explore', label: 'Data Explorer', category: 'Navigation', icon: Table2, to: '/opportunities' },
+    { id: 'messages', label: 'Messages Hub', category: 'Navigation', icon: MessageSquare, to: '/messages' },
+    { id: 'comments-log', label: 'Comments Log', category: 'Navigation', icon: MessageSquare, to: '/comments-log' },
+    ...(currentUser?.role === 'admin'
+      ? [
+          { id: 'users', label: 'User Governance', category: 'Navigation' as const, icon: Users, to: '/admin/users' },
+          { id: 'email-outbox', label: 'Email Outbox', category: 'Navigation' as const, icon: Mail, to: '/admin/email-outbox' },
+          { id: 'data-uploads', label: 'Data Uploads', category: 'Navigation' as const, icon: Upload, to: '/data-uploads' },
+        ]
+      : []),
+    {
+      id: 'theme',
+      label: darkMode ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+      category: 'Actions',
+      icon: SunMoon,
+      action: toggleDarkMode,
+    },
+  ]
 
   // Debounced API search when query changes
   useEffect(() => {

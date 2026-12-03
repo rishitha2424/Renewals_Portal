@@ -210,7 +210,10 @@ class V2RegionsService:
         for r_map in (today_reg, y_reg, lw_reg):
             found_regions.update(r_map.keys())
 
-        known_ordered = [r for r in REGION_ORDER]
+        if ctx and ctx.is_kam:
+            known_ordered = [r for r in REGION_ORDER if r in found_regions]
+        else:
+            known_ordered = [r for r in REGION_ORDER]
         other_in_data = sorted([r for r in found_regions if r not in known_ordered and r not in ("Other / Unmapped", "Other")])
         
         all_ordered = known_ordered + other_in_data
@@ -787,9 +790,35 @@ class V2RegionsService:
             a_agg[k]["acv"] = round(a_agg[k]["acv"] + m["acv"], 2)
             a_agg[k]["deals"].extend(m["deals"])
 
+        from backend.services.diff_helper import compute_acv_changes_summary
+        acv_summary = compute_acv_changes_summary(t_reg, c_reg)
+
+        for cat_m in c_agg.values():
+            for d_item in cat_m.get("deals", []):
+                d_item["change_type"] = "Forecast category changed"
+                d_item["old_value"] = d_item.get("from_category")
+                d_item["new_value"] = d_item.get("to_category")
+        for app_m in a_agg.values():
+            for d_item in app_m.get("deals", []):
+                d_item["change_type"] = "Status changed"
+                d_item["old_value"] = d_item.get("from_status")
+                d_item["new_value"] = d_item.get("to_status")
+        for d_item in new_list:
+            d_item["change_type"] = "Added"
+            d_item["old_value"] = "Not in prior snapshot"
+            d_item["new_value"] = d_item.get("forecast_category")
+            d_item["delta_acv_change"] = round(float(d_item.get("forecast_acv_amount") or 0.0), 2)
+        for d_item in slip_list:
+            d_item["change_type"] = "Removed"
+            d_item["old_value"] = d_item.get("forecast_category")
+            d_item["new_value"] = "Out of scope / removed"
+            d_item["delta_acv_change"] = -round(float(d_item.get("forecast_acv_amount") or 0.0), 2)
+
         return {
             "category_moves": list(c_agg.values()),
             "approval_moves": list(a_agg.values()),
+            "acv_changes": acv_summary.get("deals", []),
+            "acv_changes_summary": acv_summary,
             "new_to_slice": {"count": len(new_list), "acv": round(sum(d["forecast_acv_amount"] for d in new_list), 2), "deals": new_list},
             "slipped_out": {"count": len(slip_list), "acv": round(sum(d["forecast_acv_amount"] for d in slip_list), 2), "deals": slip_list}
         }
@@ -807,6 +836,7 @@ class V2RegionsService:
         delayed: bool = False,
         as_of: str = "",
         kind: str = "",
+        compare: str = "",
         filter_spec: Optional[ScopeService.FilterSpec] = None
     ) -> dict:
         from backend.services.scopes import FilterSpec
@@ -911,23 +941,56 @@ class V2RegionsService:
 
         df = _opps_to_df(opps)
 
-        if not df.empty:
+        def _filter_region_df(dframe: pd.DataFrame) -> pd.DataFrame:
+            if dframe.empty:
+                return dframe
+            res_df = dframe
             known_set = set(REGION_ORDER)
             if region in ("Other", "Other / Unmapped"):
-                df = df[df["region"].isin(["Other", "Other / Unmapped"]) | (~df["region"].isin(known_set))]
+                res_df = res_df[res_df["region"].isin(["Other", "Other / Unmapped"]) | (~res_df["region"].isin(known_set))]
             elif region:
-                df = df[df["region"] == region]
-
+                res_df = res_df[res_df["region"] == region]
             if categories:
                 cat_list = [c.strip() for c in categories.split(",") if c.strip()]
-                df = df[df["forecast_category"].isin(cat_list)]
-
+                res_df = res_df[res_df["forecast_category"].isin(cat_list)]
             if account_name:
-                df = df[df["account_name"] == account_name]
-
+                res_df = res_df[res_df["account_name"] == account_name]
             if quarter:
-                exp_col = "service_expiry_period" if "service_expiry_period" in df.columns and df["service_expiry_period"].notna().any() else "fiscal_period"
-                df = df[df[exp_col] == quarter]
+                exp_col = "service_expiry_period" if "service_expiry_period" in res_df.columns and res_df["service_expiry_period"].notna().any() else "fiscal_period"
+                res_df = res_df[res_df[exp_col] == quarter]
+            return res_df
+
+        df = _filter_region_df(df)
+
+        if kind in ("delta_yesterday", "delta_lastweek") or compare in ("yesterday", "last_week"):
+            from backend.services.diff_helper import build_delta_diff
+            is_lw = (kind == "delta_lastweek") or (compare == "last_week")
+            prev_snap = self._lastweek_snap(snap) if is_lw else self._yesterday_snap(snap)
+            if not prev_snap:
+                return {"count": 0, "acv": 0.0, "no_baseline": True, "filters_applied": res.filters_applied, "deals": []}
+            prev_opps, _ = self._scoped_opps(prev_snap, filter_spec=fs, target_date=snap.snapshot_date)
+            prev_df = _filter_region_df(_opps_to_df(prev_opps))
+
+            full_fs = fs.model_copy()
+            full_fs.regions = []
+            full_fs.forecast_categories = []
+            full_fs.approval_statuses = []
+            full_curr_opps, _ = self._scoped_opps(snap, filter_spec=full_fs, target_date=snap.snapshot_date)
+            full_prev_opps, _ = self._scoped_opps(prev_snap, filter_spec=full_fs, target_date=snap.snapshot_date)
+            diff_res = build_delta_diff(
+                df,
+                prev_df,
+                full_curr_rows=_opps_to_df(full_curr_opps),
+                full_prev_rows=_opps_to_df(full_prev_opps),
+                slice_label=region or category or status or "Regions",
+            )
+            return {
+                "count": diff_res["count"],
+                "acv": diff_res["acv"],
+                "filters_applied": res.filters_applied,
+                "delta_groups": diff_res["delta_groups"],
+                "deals": diff_res["deals"],
+            }
                 
         deals = df.to_dict("records") if not df.empty else []
         for d in deals:

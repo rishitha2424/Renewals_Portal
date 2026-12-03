@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import Optional, List
 
 from backend.database import get_db
-from backend.services.context import UserContext, get_user_context, require_management_or_admin, require_authenticated
+from backend.services.context import UserContext, get_user_context, require_portal_access, require_authenticated
 from backend.services.opportunity_service import OpportunityService
 from backend.services.scopes import FilterSpec
 from backend.routers.deps import get_filter_spec
@@ -77,7 +77,7 @@ def export_opportunities(
     scope: str = Query("renewals"),
     include_deleted_lost: bool = Query(False),
     svc: OpportunityService = Depends(_svc),
-    ctx: UserContext = Depends(require_management_or_admin),
+    ctx: UserContext = Depends(require_portal_access),
 ):
     csv_data = svc.export_opportunities_csv(
         ctx,

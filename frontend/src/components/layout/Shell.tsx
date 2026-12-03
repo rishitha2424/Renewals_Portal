@@ -1,6 +1,6 @@
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Info } from 'lucide-react'
 import api, { getSnapshots } from '@/api/client'
 import Sidebar from './Sidebar'
 import Topbar from './Topbar'
@@ -9,13 +9,19 @@ import OpportunityDrawer from '@/components/overview/OpportunityDrawer'
 import ErrorBoundary from '@/components/common/ErrorBoundary'
 import FloatingPageControls from '@/components/common/FloatingPageControls'
 import { useAppStore } from '@/store/appStore'
+import { useAuthStore } from '@/store/authStore'
 import { useConnectionStore } from '@/store/connectionStore'
-import { formatDate } from '@/utils/format'
+import { formatDate, formatSelectedPeriodLabel, isAllPeriodsSelection } from '@/utils/format'
 import { useEffect, useState, useRef } from 'react'
 
+const PERIOD_SCOPED_PATHS = new Set(['/', '/executive', '/approvals', '/regions', '/business-units', '/delayed'])
+
 export default function Shell() {
+  const location = useLocation()
   const storeSnapshots = useAppStore(s => s.snapshots)
   const activeSnapshotId = useAppStore(s => s.activeSnapshotId)
+  const globalFilters = useAppStore(s => s.globalFilters)
+  const currentUser = useAuthStore(s => s.currentUser)
   const [scrollProgress, setScrollProgress] = useState(0)
   const mainRef = useRef<HTMLElement>(null)
 
@@ -111,6 +117,23 @@ export default function Shell() {
           className="flex-1 overflow-y-auto relative"
         >
           <div className="w-full max-w-[2560px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-10 py-3 sm:py-6">
+            {currentUser?.role === 'kam' && PERIOD_SCOPED_PATHS.has(location.pathname) && (
+              <div
+                id="kam-period-banner"
+                className="mb-3 flex items-center gap-2 rounded-lg border border-sky-500/25 bg-sky-500/8 px-3 py-1.5 text-xs text-sky-900 dark:text-sky-200"
+              >
+                <Info className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                {isAllPeriodsSelection(globalFilters?.period) ? (
+                  <span>
+                    <strong>Showing:</strong> All periods.
+                  </span>
+                ) : (
+                  <span>
+                    <strong>Showing:</strong> {formatSelectedPeriodLabel(globalFilters?.period, activeSnapshot?.snapshot_date)}. To see next quarter or the full year, change Period in the top bar.
+                  </span>
+                )}
+              </div>
+            )}
             <ErrorBoundary>
               <Outlet />
             </ErrorBoundary>

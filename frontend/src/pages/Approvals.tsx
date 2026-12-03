@@ -3,6 +3,7 @@ import { clsx } from 'clsx'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { useAppStore } from '@/store/appStore'
+import { useAuthStore } from '@/store/authStore'
 import { getApprovalsDistribution, getApprovalsDeals } from '@/api/client'
 import { formatCurrency, formatNumber, acvM, formatACV, formatDate, getApprovalStatusLabel, getForecastCategoryLabel } from '@/utils/format'
 import { DEFINITIONS } from '@/config/definitions'
@@ -22,7 +23,7 @@ import CardRow from '@/components/common/CardRow'
 import InsightCard from '@/components/common/InsightCard'
 import ChartCard from '@/components/common/ChartCard'
 import ScrollList from '@/components/common/ScrollList'
-import NotSubmittedNote from '@/components/common/NotSubmittedNote'
+import NotSubmittedNote, { NotSubmittedNoteEditIcon, useNotSubmittedNotice } from '@/components/common/NotSubmittedNote'
 import { getApprovalsInsights } from '@/insights/generators'
 
 function formatDelta(val: number, isCount: boolean) {
@@ -33,7 +34,7 @@ function formatDelta(val: number, isCount: boolean) {
   return <span className={color}>{text}</span>
 }
 
-function StatChip({ label, data, icon: Icon, metricMode, compareDate, compareSetting, tooltip, pctOfPeriod, tone, footer }: any) {
+function StatChip({ label, data, icon: Icon, metricMode, compareDate, compareSetting, tooltip, pctOfPeriod, tone, footer, titleAction, hasBreakdownRow, onDeltaYesterdayClick, onDeltaLastWeekClick }: any) {
   const isCount = metricMode === 'Count'
   const isBoth = metricMode === 'Both'
   const isAmount = metricMode === 'Amount'
@@ -42,11 +43,15 @@ function StatChip({ label, data, icon: Icon, metricMode, compareDate, compareSet
     <Tile
       tone={tone}
       title={label}
+      titleAction={titleAction}
       amount={isBoth || isAmount ? acvM(data.acv) : `${formatNumber(data.count)} deals`}
       count={data.count}
-      breakdown={data.breakdown_text || (data.approved_2nd_count > 0 ? `incl. ${data.approved_2nd_count} Approved 2nd (${acvM(data.approved_2nd_acv)})` : undefined)}
+      /* Only reserve a blank placeholder breakdown line when at least one sibling tile has a breakdown row */
+      breakdown={data.breakdown_text || (data.approved_2nd_count > 0 ? `incl. ${data.approved_2nd_count} Approved 2nd (${acvM(data.approved_2nd_acv)})` : (hasBreakdownRow ? '\u00A0' : undefined))}
       deltaYesterday={data.delta_yesterday}
       deltaLastWeek={data.delta_lastweek}
+      onDeltaYesterdayClick={onDeltaYesterdayClick}
+      onDeltaLastWeekClick={onDeltaLastWeekClick}
       subtitle={pctOfPeriod != null ? `${pctOfPeriod.toFixed(1)}% of period ACV` : undefined}
       footer={footer}
       className="h-full"
@@ -56,6 +61,11 @@ function StatChip({ label, data, icon: Icon, metricMode, compareDate, compareSet
 
 export default function Approvals() {
   const { activeSnapshotId, compareSnapshotId, includeDeletedLost, snapshots, metricMode, selectedOppId, setSelectedOppId } = useAppStore()
+  const { currentUser } = useAuthStore()
+  const isKam = currentUser?.role === 'kam'
+  const { data: notSubmittedNotice } = useNotSubmittedNotice()
+  const hasSfdcNote = !isKam && Boolean(notSubmittedNotice?.enabled && notSubmittedNotice?.active_text)
+  const showApprovalRegions = !isKam || (currentUser?.kam_region_count ?? 0) >= 2
   
   const [modalOpen, setModalOpen] = useState(false)
   const [modalTitle, setModalTitle] = useState('')
@@ -92,7 +102,9 @@ export default function Approvals() {
       modalFilters.min_acv,
       modalFilters.max_acv,
       modalFilters.deal_ids,
-      modalFilters.kind
+      modalFilters.kind,
+      modalFilters.compare,
+      modalFilters.movement_group
     ),
     enabled: modalOpen && !!activeSnapshotId,
   })
@@ -247,9 +259,16 @@ export default function Approvals() {
           }
         />
 
-        {/* 4 summary tiles */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <div className="cursor-pointer" onClick={() => handleCellClick({ approval_status: 'Approved' }, 'Approved Deals')}>
+        {/* 4 summary tiles: items-stretch equalizes height and keeps inner rows aligned */}
+        {/* <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-start"> */}
+        {(() => {
+          const hasAnyBreakdown = ['Approved', 'Pending Approval', 'Blank'].some((st) => {
+            const s = getStatus(st)
+            return Boolean(s?.breakdown_text) || (s?.approved_2nd_count || 0) > 0
+          }) || Boolean(total?.breakdown_text) || (total?.approved_2nd_count || 0) > 0
+          return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+          <div className="cursor-pointer h-full" onClick={() => handleCellClick({ approval_status: 'Approved' }, 'Approved Deals')}>
             <StatChip
               tone="approved"
               label="Approved"
@@ -259,9 +278,12 @@ export default function Approvals() {
               compareSetting={movementsMode}
               tooltip={DEFINITIONS.approvals_approved}
               pctOfPeriod={total.acv ? (getStatus('Approved').acv / total.acv) * 100 : 0}
+              hasBreakdownRow={hasAnyBreakdown}
+              onDeltaYesterdayClick={() => handleCellClick({ approval_status: 'Approved', kind: 'delta_yesterday', compare: 'yesterday' }, 'Changed deals - Approved vs yesterday')}
+              onDeltaLastWeekClick={() => handleCellClick({ approval_status: 'Approved', kind: 'delta_lastweek', compare: 'last_week' }, 'Changed deals - Approved vs last week')}
             />
           </div>
-          <div className="cursor-pointer" onClick={() => handleCellClick({ approval_status: 'Pending Approval' }, 'Pending Deals')}>
+          <div className="cursor-pointer h-full" onClick={() => handleCellClick({ approval_status: 'Pending Approval' }, 'Pending Deals')}>
             <StatChip
               tone="pending"
               label="Pending approval"
@@ -271,29 +293,44 @@ export default function Approvals() {
               compareSetting={movementsMode}
               tooltip={DEFINITIONS.approvals_pending}
               pctOfPeriod={total.acv ? (getStatus('Pending Approval').acv / total.acv) * 100 : 0}
+              hasBreakdownRow={hasAnyBreakdown}
+              onDeltaYesterdayClick={() => handleCellClick({ approval_status: 'Pending Approval', kind: 'delta_yesterday', compare: 'yesterday' }, 'Changed deals - Pending approval vs yesterday')}
+              onDeltaLastWeekClick={() => handleCellClick({ approval_status: 'Pending Approval', kind: 'delta_lastweek', compare: 'last_week' }, 'Changed deals - Pending approval vs last week')}
             />
           </div>
           <div className="cursor-pointer h-full" onClick={() => handleCellClick({ approval_status: 'Blank' }, 'Not Submitted Deals')}>
             <StatChip
               tone="not_submitted"
               label="Not submitted"
+              titleAction={
+                !isKam ? (
+                  <NotSubmittedNoteEditIcon
+                    websiteCount={getStatus('Blank').count}
+                    websiteAcv={getStatus('Blank').acv}
+                  />
+                ) : undefined
+              }
               data={attachDates(getStatus('Blank'))}
               metricMode={metricMode}
               compareDate={compareSnapshot?.snapshot_date}
               compareSetting={movementsMode}
               tooltip={DEFINITIONS.approvals_not_submitted}
               pctOfPeriod={total.acv ? (getStatus('Blank').acv / total.acv) * 100 : 0}
+              hasBreakdownRow={hasAnyBreakdown}
+              onDeltaYesterdayClick={() => handleCellClick({ approval_status: 'Blank', kind: 'delta_yesterday', compare: 'yesterday' }, 'Changed deals - Not submitted vs yesterday')}
+              onDeltaLastWeekClick={() => handleCellClick({ approval_status: 'Blank', kind: 'delta_lastweek', compare: 'last_week' }, 'Changed deals - Not submitted vs last week')}
               footer={
-                <NotSubmittedNote
-                  variant="tile"
-                  showAdminWhenDisabled={true}
-                  websiteCount={getStatus('Blank').count}
-                  websiteAcv={getStatus('Blank').acv}
-                />
+                hasSfdcNote ? (
+                  <NotSubmittedNote
+                    variant="tile"
+                    websiteCount={getStatus('Blank').count}
+                    websiteAcv={getStatus('Blank').acv}
+                  />
+                ) : undefined
               }
             />
           </div>
-          <div className="cursor-pointer" onClick={() => handleCellClick({}, 'All Deals')}>
+          <div className="cursor-pointer h-full" onClick={() => handleCellClick({}, 'All Deals')}>
             <StatChip
               tone="total"
               label="Total"
@@ -303,23 +340,34 @@ export default function Approvals() {
               compareSetting={movementsMode}
               tooltip={DEFINITIONS.approvals_total}
               pctOfPeriod={100}
+              hasBreakdownRow={hasAnyBreakdown}
+              onDeltaYesterdayClick={() => handleCellClick({ kind: 'delta_yesterday', compare: 'yesterday' }, 'Changed deals - Approvals Total vs yesterday')}
+              onDeltaLastWeekClick={() => handleCellClick({ kind: 'delta_lastweek', compare: 'last_week' }, 'Changed deals - Approvals Total vs last week')}
             />
           </div>
         </div>
+          )
+        })()}
 
         {/* Under tiles: one row */}
         <CardRow template="minmax(260px, 300px) minmax(0, 1.45fr) minmax(0, 1fr)" id="approvals-matrix">
           {/* Left: Donut Chart */}
           <Card className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors h-full">
             <div className="flex-1 flex flex-col min-h-0">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0 cursor-pointer" onClick={() => handleCellClick({}, 'All Approvals')}>
-                Approval status mix
-              </h2>
-              <div className="flex-1 min-h-0 flex flex-col justify-between gap-3 pt-1">
-                <div className="flex-1 min-h-[175px] flex items-center justify-center py-2">
-                  <div className="relative w-44 h-44 xl:w-52 xl:h-52 flex-shrink-0 flex items-center justify-center cursor-pointer" onClick={() => handleCellClick({}, 'All Approvals')}>
+              <div className="mb-3 pb-2.5 border-b border-[var(--border-subtle)] shrink-0 cursor-pointer" onClick={() => handleCellClick({}, 'All Approvals')}>
+                <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  Approval status mix
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Share of period ACV by approval status
+                </p>
+              </div>
+              <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 pt-1">
+                {/* Slightly more compact donut & legend rows so full expanded SFDC note fits cleanly without tall stretch */}
+                <div className="flex items-center justify-center py-1">
+                  <div className="relative w-36 h-36 xl:w-40 xl:h-40 flex-shrink-0 flex items-center justify-center cursor-pointer" onClick={() => handleCellClick({}, 'All Approvals')}>
                     <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-                      <circle cx="50" cy="50" r="40" fill="transparent" stroke="var(--bg-secondary)" strokeWidth="14" />
+                      <circle cx="50" cy="50" r="40" fill="none" stroke="var(--bg-secondary)" strokeWidth="14" style={{ pointerEvents: 'none' }} />
                       {donutSegments.map((seg: any) => {
                         const circumference = 2 * Math.PI * 40
                         const strokeDasharray = `${(seg.pct / 100) * circumference} ${circumference}`
@@ -329,13 +377,14 @@ export default function Approvals() {
                           <circle
                             key={seg.status}
                             cx="50" cy="50" r="40"
-                            fill="transparent"
+                            fill="none"
                             stroke={seg.color}
                             strokeWidth="14"
                             strokeDasharray={strokeDasharray}
                             strokeDashoffset={strokeDashoffset}
-                            className="transition-all hover:opacity-80"
-                            onClick={(e) => { e.stopPropagation(); handleCellClick({ approval_status: seg.status }, `${getApprovalStatusLabel(seg.status)} Deals`) }}
+                            style={{ pointerEvents: 'stroke' }}
+                            className="transition-all hover:opacity-80 cursor-pointer"
+                            onClick={(e) => { e.stopPropagation(); handleCellClick({ approval_status: seg.status, expectedCount: seg.count }, `${getApprovalStatusLabel(seg.status)} Deals`) }}
                           >
                             <title>
                               {`${getApprovalStatusLabel(seg.status)}: ${seg.pct.toFixed(1)}%`}
@@ -356,8 +405,8 @@ export default function Approvals() {
                   </div>
                 </div>
 
-                {/* Legend evenly spread to card bottom with existing ACV & deal counts */}
-                <div className="w-full flex-1 flex flex-col justify-between gap-2.5 pt-1">
+                {/* Legend evenly spread without over-stretching card height */}
+                <div className="w-full flex flex-col justify-between gap-2 pt-0.5">
                   {donutSegments.map((seg: any) => {
                     const displayStatus = getApprovalStatusLabel(seg.status)
                     const pctOfAcv = seg.pct.toFixed(0)
@@ -365,8 +414,8 @@ export default function Approvals() {
                     return (
                       <div
                         key={seg.status}
-                        className="flex-1 flex flex-col justify-center gap-1 bg-[var(--bg-secondary)] px-3.5 py-2.5 rounded-lg border border-[var(--border)] cursor-pointer hover:border-[var(--primary)] transition-colors"
-                        onClick={() => handleCellClick({ approval_status: seg.status }, `${displayStatus} Deals`)}
+                        className="flex flex-col justify-center gap-0.5 bg-[var(--bg-secondary)] px-3 py-2 rounded-lg border border-[var(--border)] cursor-pointer hover:border-[var(--primary)] transition-colors"
+                        onClick={() => handleCellClick({ approval_status: seg.status, expectedCount: seg.count }, `${displayStatus} Deals`)}
                       >
                         <div className="flex items-center justify-between gap-2 w-full">
                           <div className="flex items-center gap-2 font-bold text-sm text-[var(--text-primary)]">
@@ -397,10 +446,17 @@ export default function Approvals() {
           {/* Middle: Approval status by forecast category */}
           <Card className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors h-full">
             <div className="flex-1 flex flex-col min-h-0">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
-                Approval status by forecast category
-              </h2>
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden my-1">
+              <div className="mb-3 pb-2.5 border-b border-[var(--border-subtle)] shrink-0">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  Approval status by forecast category
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Matrix of approval states across forecast buckets
+                </p>
+              </div>
+              {/* Removed flex-1 stretching between CompactGrid TOTAL row and bottom KPI boxes; rows grow moderately up to ~56-64px */}
+              {/* <div className="flex-1 min-h-0 flex flex-col overflow-hidden my-1"> */}
+              <div className="overflow-hidden">
                 {(() => {
                   const rawCategories = categories && categories.length > 0 ? categories : Object.keys(colSums || {})
                   const displayCategories = rawCategories.filter((c: string) => {
@@ -409,9 +465,10 @@ export default function Approvals() {
                   })
                   return (
                     <CompactGrid
-                      title=""
+                      title="Approval status"
                       hideCardWrapper={true}
-                      fillHeight={true}
+                      fillHeight={false}
+                      comfortableRows={true}
                       columns={displayCategories}
                       columnLabels={{ 'Blank': 'Deleted / lost' }}
                       rows={rowsForGrid}
@@ -419,8 +476,16 @@ export default function Approvals() {
                       deltas={deltasForGrid}
                       metricMode={metricMode}
                       onCellClick={(r, c, title) => handleCellClick({ approval_status: r === 'Total' ? null : r, forecast_category: c === 'Total' ? null : c }, title)}
+                      onDeltaClick={(r, c, kind, t) => handleCellClick({
+                        approval_status: (r && r !== 'Total') ? r : undefined,
+                        forecast_category: (c && c !== 'Total') ? c : undefined,
+                        kind,
+                        compare: kind === 'delta_lastweek' ? 'last_week' : 'yesterday',
+                      }, t)}
                       rowLabelName="Status"
                       compareDate={compareSnapshot?.snapshot_date}
+                      yesterdayDate={yesterday_date}
+                      lastweekDate={lastweek_date}
                     />
                   )
                 })()}
@@ -462,13 +527,14 @@ export default function Approvals() {
             </div>
           </Card>
 
-          {/* Right: Approval watchlist */}
+          {/* Right: Approval watchlist (tighter spacing so middle row isn't forced taller than needed) */}
           <div className="h-full min-w-0 flex flex-col">
             <InsightCard
               title="Approval watchlist"
               subtitle="Approval risks and governance pace"
               insights={getApprovalsInsights(data, (title, p) => handleCellClick(p, title))}
-              spread={true}
+              compact={true}
+              spread={false}
               className="h-full"
             />
           </div>
@@ -494,8 +560,9 @@ export default function Approvals() {
                   </span>
                 </div>
 
-                <div className="overflow-x-auto flex-1 flex flex-col">
-                  <table className="data-table w-full text-xs sm:text-sm text-left h-full" style={{ width: '100%', height: '100%' }}>
+                <div className="overflow-hidden flex flex-col">
+                  {/* Removed h-full / height: 100% so table rows stay compact */}
+                  <table className="data-table table-fixed w-full text-xs sm:text-sm text-left" style={{ width: '100%' }}>
                     <thead>
                       {metricMode === 'Both' ? (
                         <>
@@ -809,12 +876,14 @@ export default function Approvals() {
               >
                 Forecast Category
               </button>
-              <button
-                className={`px-3 py-1 rounded-md transition-colors ${coverageTab === 'region' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
-                onClick={() => setCoverageTab('region')}
-              >
-                Region
-              </button>
+              {showApprovalRegions && (
+                <button
+                  className={`px-3 py-1 rounded-md transition-colors ${coverageTab === 'region' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+                  onClick={() => setCoverageTab('region')}
+                >
+                  Region
+                </button>
+              )}
               <button
                 className={`px-3 py-1 rounded-md transition-colors ${coverageTab === 'bu' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
                 onClick={() => setCoverageTab('bu')}
@@ -833,8 +902,8 @@ export default function Approvals() {
                 </h3>
               </div>
 
-            <div className="overflow-x-auto flex-1 flex flex-col">
-              <table className="data-table w-full text-xs sm:text-sm text-left h-full" style={{ width: '100%', height: '100%' }}>
+            <div className="overflow-hidden flex-1 flex flex-col">
+              <table className="data-table table-fixed w-full text-xs sm:text-sm text-left h-full" style={{ width: '100%', height: '100%' }}>
                 <thead>
                   {metricMode === 'Both' ? (
                     <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]/50 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -1143,7 +1212,7 @@ export default function Approvals() {
               {/* Commit But Not Approved Table */}
               <Card className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors h-full">
                 <div className="flex-1 flex flex-col min-h-0">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-2 pb-2 border-b border-[var(--border-subtle)] shrink-0">
                     <div>
                       <h3 className="font-bold text-sm uppercase tracking-wider text-[var(--text-primary)]">Commit deals awaiting approval</h3>
                       <p className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -1158,8 +1227,16 @@ export default function Approvals() {
                     </button>
                   </div>
 
+                  {/* Single compact inline SFDC note under card header/subtitle */}
+                  <NotSubmittedNote
+                    variant="inline"
+                    websiteCount={getStatus('Blank').count}
+                    websiteAcv={getStatus('Blank').acv}
+                    className="mb-2 shrink-0"
+                  />
+
                   {/* Sub-filter tabs */}
-                  <div className="flex items-center gap-1.5 mb-2.5 shrink-0">
+                  <div className="flex items-center gap-1.5 mb-2 shrink-0">
                     {(['All', 'Not submitted', 'Waiting for approval'] as const).map(f => (
                       <button
                         key={f}
@@ -1176,64 +1253,68 @@ export default function Approvals() {
                     ))}
                   </div>
 
-                  <div className="flex-1 min-h-0">
-                    <ScrollList maxHeight="320px">
+                  <div className="flex-1 min-h-0 flex flex-col">
+                    <ScrollList maxHeight="360px" className="flex-1 overflow-x-hidden pr-2.5">
                       <table className="data-table w-full table-fixed text-xs text-left" style={{ width: '100%' }}>
                         <colgroup>
-                          <col style={{ width: '17%' }} />
-                          <col style={{ width: '12%' }} />
-                          <col style={{ width: '15%' }} />
-                          <col style={{ width: '13%' }} />
-                          <col style={{ width: '13%' }} />
-                          <col style={{ width: '11%' }} />
-                          <col style={{ width: '12%' }} />
-                          <col style={{ width: '7%' }} />
+                          <col style={{ width: isKam ? '20%' : '17%' }} />
+                          <col style={{ width: isKam ? '13%' : '12%' }} />
+                          <col style={{ width: isKam ? '16%' : '14%' }} />
+                          <col style={{ width: isKam ? '15%' : '13%' }} />
+                          {!isKam && <col style={{ width: '11%' }} />}
+                          <col style={{ width: isKam ? '12%' : '11%' }} />
+                          <col style={{ width: isKam ? '12%' : '11%' }} />
+                          <col style={{ width: isKam ? '12%' : '11%' }} />
                         </colgroup>
-                        <thead className="sticky top-0 bg-[var(--bg-card)] border-b border-[var(--border)] text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        <thead className="sticky top-0 bg-[var(--bg-card)] border-b border-[var(--border)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                           <tr>
                             <th className="py-2 px-2 text-left">Opportunity</th>
-                            <th className="py-2 px-1.5 text-center">Account</th>
-                            <th className="py-2 px-1.5 text-center">ACV</th>
-                            <th className="py-2 px-1.5 text-center">Approval</th>
-                            <th className="py-2 px-1.5 text-center">Owner</th>
-                            <th className="py-2 px-1.5 text-center">Region</th>
-                            <th className="py-2 px-1.5 text-center">Close Date</th>
-                            <th className="py-2 px-1.5 text-center">Days to close</th>
+                            <th className="py-2 px-1.5 text-left">Account</th>
+                            <th className="py-2 pl-1.5 pr-3 text-right whitespace-nowrap">ACV</th>
+                            <th className="py-2 px-2 text-center whitespace-nowrap">Approval</th>
+                            {!isKam && <th className="py-2 px-1.5 text-center whitespace-nowrap">Owner</th>}
+                            <th className="py-2 px-1.5 text-center whitespace-nowrap">Region</th>
+                            <th className="py-2 px-1.5 text-center whitespace-nowrap">Close Date</th>
+                            <th className="py-2 px-1.5 text-center whitespace-nowrap">Days to close</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border)] font-mono text-xs">
                           {filteredCommitDeals.length === 0 ? (
                             <tr>
-                              <td colSpan={8} className="py-8 text-center text-[var(--text-muted)] italic font-sans">
+                              <td colSpan={isKam ? 7 : 8} className="py-8 text-center text-[var(--text-muted)] italic font-sans">
                                 No matching Commit deals.
                               </td>
                             </tr>
                           ) : (
-                            filteredCommitDeals.map((d: any) => (
+                            filteredCommitDeals.map((d: any) => {
+                              const isPendingAppr = d.approval_status_key === 'Pending Approval' || d.approval_status === 'Pending Approval'
+                              return (
                               <tr
                                 key={d.opportunity_id_18}
                                 className="hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer"
                                 onClick={() => setSelectedOppId(d.opportunity_id_18)}
                               >
-                                <td className="py-2 px-2 text-left font-sans font-semibold text-[var(--text-primary)] truncate" title={d.opportunity_name}>
-                                  {d.opportunity_name}
+                                <td className="py-2 px-2 text-left font-sans font-semibold text-[var(--text-primary)]" title={d.opportunity_name}>
+                                  <div className="line-clamp-2 whitespace-normal break-words leading-snug">{d.opportunity_name}</div>
                                 </td>
-                                <td className="py-2 px-1.5 text-center font-sans text-[var(--text-secondary)] truncate" title={d.account_name}>
-                                  {d.account_name}
+                                <td className="py-2 px-1.5 text-left font-sans text-[var(--text-secondary)]" title={d.account_name}>
+                                  <div className="line-clamp-2 whitespace-normal break-words leading-snug">{d.account_name}</div>
                                 </td>
-                                <td className="py-2 px-1.5 text-center font-bold whitespace-nowrap text-rose-600 dark:text-rose-400">
+                                <td className="py-2 pl-1.5 pr-3 text-right font-bold whitespace-nowrap tabular-nums text-rose-600 dark:text-rose-400">
                                   {formatCurrency(d.forecast_acv_amount)}
                                 </td>
-                                <td className="py-2 px-1.5 text-center font-sans whitespace-normal leading-tight">
-                                  <span className={`inline-block px-1.5 py-0.5 rounded text-xs font-bold ${
-                                    d.approval_status_key === 'Pending Approval' || d.approval_status === 'Pending Approval' ? 'bg-amber-500/10 text-amber-600' : 'bg-slate-500/10 text-slate-600'
+                                <td className="py-2 px-2 text-center font-sans whitespace-nowrap leading-tight">
+                                  <span className={`inline-block px-1.5 py-0.5 rounded text-[11px] font-bold whitespace-nowrap ${
+                                    isPendingAppr ? 'bg-amber-500/10 text-amber-600' : 'bg-slate-500/10 text-slate-600'
                                   }`}>
-                                    {getApprovalStatusLabel(d.approval_status)}
+                                    {isPendingAppr ? 'Pending' : getApprovalStatusLabel(d.approval_status)}
                                   </span>
                                 </td>
-                                <td className="py-2 px-1.5 text-center font-sans text-[var(--text-muted)] whitespace-normal break-words leading-tight">
-                                  {d.owner || d.opportunity_owner}
-                                </td>
+                                {!isKam && (
+                                  <td className="py-2 px-1.5 text-center font-sans text-[var(--text-muted)] whitespace-normal break-words leading-tight">
+                                    {d.owner || d.opportunity_owner}
+                                  </td>
+                                )}
                                 <td className="py-2 px-1.5 text-center font-sans text-[var(--text-muted)] whitespace-normal leading-tight">
                                   {d.region || d.sub_region}
                                 </td>
@@ -1250,18 +1331,19 @@ export default function Approvals() {
                                   ) : '—'}
                                 </td>
                               </tr>
-                            ))
+                            )})
                           )}
                         </tbody>
                       </table>
                     </ScrollList>
                   </div>
+                  {/* Large bottom SFDC note box commented out so table fills the full card height cleanly:
                   <NotSubmittedNote
                     variant="banner"
                     websiteCount={getStatus('Blank').count}
                     websiteAcv={getStatus('Blank').acv}
                     className="mt-3 shrink-0"
-                  />
+                  /> */}
                 </div>
               </Card>
 
@@ -1283,29 +1365,29 @@ export default function Approvals() {
                     </button>
                   </div>
 
-                  <div className="flex-1 min-h-0">
-                    <ScrollList maxHeight="320px">
+                  <div className="flex-1 min-h-0 flex flex-col">
+                    <ScrollList maxHeight="440px" className="flex-1 h-full overflow-x-hidden pr-2.5">
                       <table className="data-table w-full table-fixed text-xs text-left" style={{ width: '100%' }}>
                         <colgroup>
-                          <col style={{ width: '32%' }} />
-                          <col style={{ width: '17%' }} />
-                          <col style={{ width: '16%' }} />
-                          <col style={{ width: '17%' }} />
-                          <col style={{ width: '18%' }} />
+                          <col style={{ width: isKam ? '42%' : '34%' }} />
+                          <col style={{ width: isKam ? '19%' : '16%' }} />
+                          <col style={{ width: isKam ? '19%' : '15%' }} />
+                          <col style={{ width: isKam ? '20%' : '18%' }} />
+                          {!isKam && <col style={{ width: '17%' }} />}
                         </colgroup>
-                        <thead className="sticky top-0 bg-[var(--bg-card)] border-b border-[var(--border)] text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        <thead className="sticky top-0 bg-[var(--bg-card)] border-b border-[var(--border)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                           <tr>
                             <th className="py-2 px-2.5 text-left">Deal</th>
-                            <th className="py-2 px-2 text-center">ACV</th>
-                            <th className="py-2 px-2 text-center">Ageing</th>
-                            <th className="py-2 px-2 text-center">Waiting Since</th>
-                            <th className="py-2 px-2 text-center">Owner</th>
+                            <th className="py-2 px-2 text-center whitespace-nowrap">ACV</th>
+                            <th className="py-2 px-2 text-center whitespace-nowrap">Ageing</th>
+                            <th className="py-2 px-2 text-center whitespace-nowrap">Waiting Since</th>
+                            {!isKam && <th className="py-2 px-2 text-center whitespace-nowrap">Owner</th>}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border)] font-mono text-xs">
                           {pending_ageing.deals?.length === 0 ? (
                             <tr>
-                              <td colSpan={5} className="py-8 text-center text-[var(--text-muted)] italic font-sans">
+                              <td colSpan={isKam ? 4 : 5} className="py-8 text-center text-[var(--text-muted)] italic font-sans">
                                 No pending approvals recorded.
                               </td>
                             </tr>
@@ -1316,9 +1398,9 @@ export default function Approvals() {
                                 className="hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer"
                                 onClick={() => setSelectedOppId(d.opportunity_id_18)}
                               >
-                                <td className="py-2 px-2.5 text-left font-sans font-semibold text-[var(--text-primary)] truncate" title={d.opportunity_name}>
-                                  <div className="truncate">{d.opportunity_name}</div>
-                                  <div className="text-xs text-[var(--text-muted)] truncate">{d.account_name}</div>
+                                <td className="py-2 px-2.5 text-left font-sans font-semibold text-[var(--text-primary)]" title={d.opportunity_name}>
+                                  <div className="line-clamp-2 whitespace-normal break-words leading-snug">{d.opportunity_name}</div>
+                                  <div className="text-xs font-normal text-[var(--text-muted)] line-clamp-1 whitespace-normal break-words">{d.account_name}</div>
                                 </td>
                                 <td className="py-2 px-2 text-center font-bold whitespace-nowrap text-amber-600 dark:text-amber-400">
                                   {formatCurrency(d.forecast_acv_amount)}
@@ -1333,9 +1415,11 @@ export default function Approvals() {
                                 <td className="py-2 px-2 text-center whitespace-nowrap text-[var(--text-muted)]">
                                   {d.pending_since ? formatDate(d.pending_since) : '—'}
                                 </td>
-                                <td className="py-2 px-2 text-center font-sans text-[var(--text-muted)] whitespace-normal leading-tight">
-                                  {d.owner || d.opportunity_owner}
-                                </td>
+                                {!isKam && (
+                                  <td className="py-2 px-2 text-center font-sans text-[var(--text-muted)] whitespace-normal leading-tight">
+                                    {d.owner || d.opportunity_owner}
+                                  </td>
+                                )}
                               </tr>
                             ))
                           )}
@@ -1402,6 +1486,11 @@ export default function Approvals() {
           const newlyPend = moves.filter((m: any) => m.to_status === 'Pending Approval');
           const otherChanges = moves.filter((m: any) => m.to_status !== 'Approved' && m.to_status !== 'Pending Approval');
 
+          const newlyApprIds = Array.from(new Set(newlyAppr.flatMap((m: any) => m.deal_ids || [])));
+          const newlyPendIds = Array.from(new Set(newlyPend.flatMap((m: any) => m.deal_ids || [])));
+          const otherIds = Array.from(new Set(otherChanges.flatMap((m: any) => m.deal_ids || [])));
+          const moveCompare = compareSnapshot?.snapshot_date || (movementsMode === 'lastweek' ? 'last_week' : 'yesterday');
+
           const totalDeals = moves.reduce((sum: number, m: any) => sum + (m.count || 0), 0);
           const totalACV = moves.reduce((sum: number, m: any) => sum + (m.acv || 0), 0);
 
@@ -1452,14 +1541,14 @@ export default function Approvals() {
                 <div className="flex items-center justify-between pt-2 pb-1 border-b border-[var(--border)]">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${badgeColor}`}>
+                      <span className={`px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider ${badgeColor}`}>
                         {title}
                       </span>
-                      <span className="text-[10px] font-bold text-[var(--text-muted)]">
+                      <span className="text-xs font-semibold text-[var(--text-muted)]">
                         ({grpCount} {grpCount === 1 ? 'deal' : 'deals'})
                       </span>
                     </div>
-                    <p className="text-[10px] text-[var(--text-muted)] mt-0.5">{helper}</p>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">{helper}</p>
                   </div>
                   {items.length > 0 && (
                     <span className="text-xs font-bold text-[var(--text-primary)] font-mono">
@@ -1479,9 +1568,15 @@ export default function Approvals() {
                         key={idx}
                         className="grid grid-cols-[1fr_24px_1fr_64px_110px] items-center gap-x-2.5 py-1.5 px-2 rounded-md hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer text-xs"
                         onClick={() => {
-                          if (m.deal_ids && m.deal_ids.length > 0) {
-                            handleCellClick({ approval_status: m.to_status }, `${title}: From ${m.from_status} → ${m.to_status}`);
-                          }
+                          const ids = (m.deal_ids && m.deal_ids.length > 0) ? m.deal_ids.join(',') : '__NONE__';
+                          // Open only exact transition deal IDs (commented out old all-status filter):
+                          // handleCellClick({ approval_status: m.to_status }, `${title}: From ${m.from_status} → ${m.to_status}`);
+                          handleCellClick({
+                            deal_ids: ids,
+                            kind: 'approval_movement',
+                            compare: moveCompare,
+                            expectedCount: m.count,
+                          }, `${title}: From ${m.from_status} → ${m.to_status}`);
                         }}
                       >
                         <div className="flex items-center justify-start min-w-0">
@@ -1535,9 +1630,12 @@ export default function Approvals() {
                 {/* Table of changes */}
                 <Card className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors h-full min-w-0">
                   <div className="flex-1 flex flex-col min-h-0">
-                    <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
-                      <h3 className="font-bold text-xs uppercase tracking-wider text-[var(--text-primary)]">Status transition log</h3>
-                      <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                    <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-[var(--border-subtle)] shrink-0">
+                      <div>
+                        <h3 className="font-bold text-sm uppercase tracking-wider text-[var(--text-primary)]">Status transition log</h3>
+                        <p className="text-xs text-[var(--text-muted)] mt-0.5">Click any transition row to view deals</p>
+                      </div>
+                      <span className="text-xs font-mono text-[var(--text-muted)] shrink-0">
                         {totalDeals} shifts ({formatCurrency(totalACV)})
                       </span>
                     </div>
@@ -1597,17 +1695,17 @@ export default function Approvals() {
                     type="donut"
                     total={totalACV}
                     action={
-                      <div className="flex bg-[var(--bg-secondary)] rounded-md p-0.5 border border-[var(--border)] text-[10px] font-bold">
+                      <div className="flex bg-[var(--bg-secondary)] rounded-md p-0.5 border border-[var(--border)] text-xs font-bold">
                         <button
                           type="button"
-                          className="px-2 py-0.5 rounded transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          className="px-2.5 py-0.5 rounded transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           onClick={() => setTransitionChartType('flow')}
                         >
                           Flow
                         </button>
                         <button
                           type="button"
-                          className="px-2 py-0.5 rounded transition-colors bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs"
+                          className="px-2.5 py-0.5 rounded transition-colors bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs"
                           onClick={() => setTransitionChartType('donut')}
                         >
                           Donut
@@ -1623,7 +1721,12 @@ export default function Approvals() {
                         sublabel: `${newlyApprCount} deals`,
                         dealsCount: newlyApprCount,
                         color: '#10B981',
-                        onClick: () => handleCellClick({ approval_status: 'Approved' }, 'Newly Approved Deals'),
+                        onClick: () => handleCellClick({
+                          deal_ids: newlyApprIds.length > 0 ? newlyApprIds.join(',') : '__NONE__',
+                          kind: 'approval_movement',
+                          compare: moveCompare,
+                          expectedCount: newlyApprCount,
+                        }, 'Newly Approved Deals'),
                       },
                       {
                         label: 'Newly pending',
@@ -1633,7 +1736,12 @@ export default function Approvals() {
                         sublabel: `${newlyPendCount} deals`,
                         dealsCount: newlyPendCount,
                         color: '#F59E0B',
-                        onClick: () => handleCellClick({ approval_status: 'Pending Approval' }, 'Newly Pending Deals'),
+                        onClick: () => handleCellClick({
+                          deal_ids: newlyPendIds.length > 0 ? newlyPendIds.join(',') : '__NONE__',
+                          kind: 'approval_movement',
+                          compare: moveCompare,
+                          expectedCount: newlyPendCount,
+                        }, 'Newly Pending Deals'),
                       },
                       {
                         label: 'Other changes',
@@ -1643,6 +1751,12 @@ export default function Approvals() {
                         sublabel: `${otherCount} deals`,
                         dealsCount: otherCount,
                         color: '#64748B',
+                        onClick: () => handleCellClick({
+                          deal_ids: otherIds.length > 0 ? otherIds.join(',') : '__NONE__',
+                          kind: 'approval_movement',
+                          compare: moveCompare,
+                          expectedCount: otherCount,
+                        }, 'Other Approval Movements'),
                       },
                     ]}
                     footer={
@@ -1656,26 +1770,26 @@ export default function Approvals() {
                   <Card className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors h-full">
                     <div className="flex-1 flex flex-col min-h-0">
                       {/* Header */}
-                      <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
+                      <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-[var(--border-subtle)] shrink-0">
                         <div>
-                          <h3 className="font-bold text-xs uppercase tracking-wider text-[var(--text-primary)]">
+                          <h3 className="font-bold text-sm uppercase tracking-wider text-[var(--text-primary)]">
                             Movement ACV by Transition
                           </h3>
-                          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                          <p className="text-xs text-[var(--text-muted)] mt-0.5">
                             Transition volume since {compareDateStr}
                           </p>
                         </div>
-                        <div className="flex bg-[var(--bg-secondary)] rounded-md p-0.5 border border-[var(--border)] text-[10px] font-bold">
+                        <div className="flex bg-[var(--bg-secondary)] rounded-md p-0.5 border border-[var(--border)] text-xs font-bold">
                           <button
                             type="button"
-                            className="px-2 py-0.5 rounded transition-colors bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs"
+                            className="px-2.5 py-0.5 rounded transition-colors bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs"
                             onClick={() => setTransitionChartType('flow')}
                           >
                             Flow
                           </button>
                           <button
                             type="button"
-                            className="px-2 py-0.5 rounded transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            className="px-2.5 py-0.5 rounded transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                             onClick={() => setTransitionChartType('donut')}
                           >
                             Donut
@@ -1702,7 +1816,12 @@ export default function Approvals() {
                                   <div
                                     className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300 cursor-pointer hover:opacity-90"
                                     style={{ width: `${newlyApprPct}%` }}
-                                    onClick={() => handleCellClick({ approval_status: 'Approved' }, 'Newly Approved Deals')}
+                                    onClick={() => handleCellClick({
+                                      deal_ids: newlyApprIds.length > 0 ? newlyApprIds.join(',') : '__NONE__',
+                                      kind: 'approval_movement',
+                                      compare: moveCompare,
+                                      expectedCount: newlyApprCount,
+                                    }, 'Newly Approved Deals')}
                                     title={`Newly approved: ${newlyApprPct.toFixed(1)}% (${formatCurrency(newlyApprAcv)})`}
                                   />
                                 )}
@@ -1710,7 +1829,12 @@ export default function Approvals() {
                                   <div
                                     className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-400 transition-all duration-300 cursor-pointer hover:opacity-90"
                                     style={{ width: `${newlyPendPct}%` }}
-                                    onClick={() => handleCellClick({ approval_status: 'Pending Approval' }, 'Newly Pending Deals')}
+                                    onClick={() => handleCellClick({
+                                      deal_ids: newlyPendIds.length > 0 ? newlyPendIds.join(',') : '__NONE__',
+                                      kind: 'approval_movement',
+                                      compare: moveCompare,
+                                      expectedCount: newlyPendCount,
+                                    }, 'Newly Pending Deals')}
                                     title={`Newly pending: ${newlyPendPct.toFixed(1)}% (${formatCurrency(newlyPendAcv)})`}
                                   />
                                 )}
@@ -1718,6 +1842,12 @@ export default function Approvals() {
                                   <div
                                     className="h-full rounded-full bg-gradient-to-r from-slate-500 to-slate-400 transition-all duration-300 cursor-pointer hover:opacity-90"
                                     style={{ width: `${otherPct}%` }}
+                                    onClick={() => handleCellClick({
+                                      deal_ids: otherIds.length > 0 ? otherIds.join(',') : '__NONE__',
+                                      kind: 'approval_movement',
+                                      compare: moveCompare,
+                                      expectedCount: otherCount,
+                                    }, 'Other Approval Movements')}
                                     title={`Other changes: ${otherPct.toFixed(1)}% (${formatCurrency(otherAcv)})`}
                                   />
                                 )}
@@ -1729,12 +1859,17 @@ export default function Approvals() {
                               {/* Newly Approved Card */}
                               <div
                                 className="p-2.5 rounded-lg border border-[var(--border)] border-l-4 border-l-emerald-500 bg-[var(--bg-secondary)]/40 hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer flex items-center justify-between gap-3"
-                                onClick={() => handleCellClick({ approval_status: 'Approved' }, 'Newly Approved Deals')}
+                                onClick={() => handleCellClick({
+                                  deal_ids: newlyApprIds.length > 0 ? newlyApprIds.join(',') : '__NONE__',
+                                  kind: 'approval_movement',
+                                  compare: moveCompare,
+                                  expectedCount: newlyApprCount,
+                                }, 'Newly Approved Deals')}
                               >
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2">
-                                    <span className="font-bold text-xs text-[var(--text-primary)] truncate">Newly Approved</span>
-                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 whitespace-nowrap">
+                                    <span className="font-bold text-sm text-[var(--text-primary)] truncate">Newly Approved</span>
+                                    <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 whitespace-nowrap">
                                       {newlyApprPct.toFixed(1)}% share
                                     </span>
                                   </div>
@@ -1755,12 +1890,17 @@ export default function Approvals() {
                               {/* Newly Pending Card */}
                               <div
                                 className="p-2.5 rounded-lg border border-[var(--border)] border-l-4 border-l-amber-500 bg-[var(--bg-secondary)]/40 hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer flex items-center justify-between gap-3"
-                                onClick={() => handleCellClick({ approval_status: 'Pending Approval' }, 'Newly Pending Deals')}
+                                onClick={() => handleCellClick({
+                                  deal_ids: newlyPendIds.length > 0 ? newlyPendIds.join(',') : '__NONE__',
+                                  kind: 'approval_movement',
+                                  compare: moveCompare,
+                                  expectedCount: newlyPendCount,
+                                }, 'Newly Pending Deals')}
                               >
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2">
-                                    <span className="font-bold text-xs text-[var(--text-primary)] truncate">Newly Pending</span>
-                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 whitespace-nowrap">
+                                    <span className="font-bold text-sm text-[var(--text-primary)] truncate">Newly Pending</span>
+                                    <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 whitespace-nowrap">
                                       {newlyPendPct.toFixed(1)}% share
                                     </span>
                                   </div>
@@ -1780,12 +1920,18 @@ export default function Approvals() {
 
                               {/* Other Changes Card */}
                               <div
-                                className="p-2.5 rounded-lg border border-[var(--border)] border-l-4 border-l-slate-400 bg-[var(--bg-secondary)]/40 hover:bg-[var(--bg-secondary)] transition-colors flex items-center justify-between gap-3"
+                                className="p-2.5 rounded-lg border border-[var(--border)] border-l-4 border-l-slate-400 bg-[var(--bg-secondary)]/40 hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer flex items-center justify-between gap-3"
+                                onClick={() => handleCellClick({
+                                  deal_ids: otherIds.length > 0 ? otherIds.join(',') : '__NONE__',
+                                  kind: 'approval_movement',
+                                  compare: moveCompare,
+                                  expectedCount: otherCount,
+                                }, 'Other Approval Movements')}
                               >
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2">
-                                    <span className="font-bold text-xs text-[var(--text-primary)] truncate">Other Adjustments</span>
-                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20 whitespace-nowrap">
+                                    <span className="font-bold text-sm text-[var(--text-primary)] truncate">Other Adjustments</span>
+                                    <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20 whitespace-nowrap">
                                       {otherPct.toFixed(1)}% share
                                     </span>
                                   </div>
@@ -1797,6 +1943,9 @@ export default function Approvals() {
                                   <div className="text-sm font-black text-slate-700 dark:text-slate-300 font-mono tabular-nums">
                                     {formatCurrency(otherAcv)}
                                   </div>
+                                  <span className="text-[10px] font-semibold text-slate-500 hover:underline">
+                                    View deals →
+                                  </span>
                                 </div>
                               </div>
                             </div>
@@ -1820,6 +1969,7 @@ export default function Approvals() {
 
       {modalOpen && (
         <DealListModal
+          key={`${modalTitle}:${JSON.stringify(modalFilters)}`}
           title={modalTitle}
           isLoading={isDealsLoading}
           expectedCount={modalFilters?.expectedCount}
@@ -1832,7 +1982,8 @@ export default function Approvals() {
             owner: d.opportunity_owner || d.owner,
             stage: d.stage_number || d.stage,
           }))}
-          initialFilters={modalFilters}
+          deltaGroups={dealsData?.delta_groups}
+          initialFilters={modalFilters?.kind ? undefined : modalFilters}
           onSelectOpp={setSelectedOppId}
           onClose={() => setModalOpen(false)}
         />

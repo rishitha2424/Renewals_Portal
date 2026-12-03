@@ -106,8 +106,7 @@ export default function Login() {
 
   // Redirect if already authenticated (unless redirected here with expired session)
   if (isAuthenticated && currentUser && !isExpired) {
-    const landing = currentUser.role === 'kam' ? '/kam/overview' : '/'
-    return <Navigate to={landing} replace />
+    return <Navigate to="/" replace />
   }
 
   const handleMicrosoftLogin = () => {
@@ -123,18 +122,13 @@ export default function Login() {
     try {
       const user = await login(email.trim(), password, rememberMe)
       const from = (location.state as any)?.from?.pathname
-      if (user.role === 'kam') {
-        if (from && from.startsWith('/kam')) {
-          navigate(from, { replace: true })
-        } else {
-          navigate('/kam/overview', { replace: true })
-        }
+      const isAdminOnlyTarget =
+        from &&
+        (from.startsWith('/admin') || from.startsWith('/data-uploads') || from.startsWith('/settings'))
+      if (from && from !== '/login' && !(user.role === 'kam' && isAdminOnlyTarget)) {
+        navigate(from, { replace: true })
       } else {
-        if (from && from !== '/login') {
-          navigate(from, { replace: true })
-        } else {
-          navigate('/', { replace: true })
-        }
+        navigate('/', { replace: true })
       }
     } catch (err: any) {
       setLocalError(err.message || 'Authentication failed. Please verify your credentials.')

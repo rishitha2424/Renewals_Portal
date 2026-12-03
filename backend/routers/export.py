@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
-from backend.services.context import UserContext, require_management_or_admin
+from backend.services.context import UserContext, require_portal_access
 from backend.services.pptx_export_service import PptxExportService
 from backend.services.excel_export_service import ExcelExportService
 
@@ -45,10 +45,10 @@ def export_pptx(
     approval_statuses: Optional[List[str]] = Query(None),
     approval_statuses_bracket: Optional[List[str]] = Query(None, alias="approval_statuses[]"),
     db: Session = Depends(get_db),
-    ctx: UserContext = Depends(require_management_or_admin),
+    ctx: UserContext = Depends(require_portal_access),
 ):
     """
-    Generate and stream PowerPoint presentation (.pptx) populated with renewals data.
+    Generate and stream PowerPoint presentation (.pptx) populated with renewals data (scoped to KAM when role='kam').
     """
     try:
         eff_types = _parse_list_param(types, types_bracket)
@@ -68,6 +68,7 @@ def export_pptx(
             business_units=eff_bus,
             forecast_categories=eff_fcs,
             approval_statuses=eff_apps,
+            user_context=ctx,
         )
         return StreamingResponse(
             buf,
@@ -101,10 +102,10 @@ def export_excel(
     approval_statuses: Optional[List[str]] = Query(None),
     approval_statuses_bracket: Optional[List[str]] = Query(None, alias="approval_statuses[]"),
     db: Session = Depends(get_db),
-    ctx: UserContext = Depends(require_management_or_admin),
+    ctx: UserContext = Depends(require_portal_access),
 ):
     """
-    Generate and stream multi-sheet formatted Excel workbook (.xlsx).
+    Generate and stream multi-sheet formatted Excel workbook (.xlsx) scoped to KAM when role='kam'.
     """
     try:
         eff_types = _parse_list_param(types, types_bracket)
@@ -124,6 +125,7 @@ def export_excel(
             business_units=eff_bus,
             forecast_categories=eff_fcs,
             approval_statuses=eff_apps,
+            user_context=ctx,
         )
         return StreamingResponse(
             buf,

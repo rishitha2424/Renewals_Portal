@@ -539,7 +539,7 @@ export default function KamDealTracker() {
                               Negative ACV
                             </span>
                           )}
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          <span className={`inline-block whitespace-nowrap shrink-0 px-2 py-0.5 rounded text-[10px] font-semibold ${
                             deal.approval_status === 'Approved' || deal.approval_status === 'Approved - 2nd'
                               ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                               : deal.approval_status === 'Pending Approval'
@@ -624,7 +624,7 @@ export default function KamDealTracker() {
                               Negative ACV
                             </span>
                           )}
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          <span className={`inline-block whitespace-nowrap shrink-0 px-2 py-0.5 rounded text-[10px] font-semibold ${
                             deal.approval_status === 'Approved' || deal.approval_status === 'Approved - 2nd'
                               ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                               : deal.approval_status === 'Pending Approval'

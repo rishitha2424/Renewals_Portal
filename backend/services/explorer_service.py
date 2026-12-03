@@ -67,6 +67,7 @@ class ExplorerExportRequest(BaseModel):
     sort: Optional[str] = None
     sort_dir: Optional[str] = "asc"
     format: str = "csv"  # "csv" | "xlsx"
+    include_contacts: Optional[bool] = None
 
 
 # Known opportunity typed model columns mapped from canonical header name
@@ -197,7 +198,27 @@ class ExplorerService:
             return cols
         return []
 
-    def get_columns_meta(self, snap: UploadSnapshot, user_context: Optional[Any] = None) -> List[Dict[str, Any]]:
+    def get_optional_columns_meta(self, start_pos: int = 1) -> List[Dict[str, Any]]:
+        """Derived Explorer columns (e.g. Customer Contact — visible by default, hideable via Columns)."""
+        from backend.services.customer_contact_service import CUSTOMER_CONTACT_COLUMN_NAME
+        return [
+            {
+                "name": CUSTOMER_CONTACT_COLUMN_NAME,
+                "key": "customer_contact",
+                "position": start_pos,
+                "type": "text",
+                # "hidden_by_default": True,
+                "hidden_by_default": False,
+                "is_contact_column": True,
+            }
+        ]
+
+    def get_columns_meta(
+        self,
+        snap: UploadSnapshot,
+        user_context: Optional[Any] = None,
+        include_optional: bool = False,
+    ) -> List[Dict[str, Any]]:
         col_names = self.get_column_order(snap)
         if not col_names:
             return []
@@ -255,6 +276,9 @@ class ExplorerService:
                 cur_pos += 1
         except Exception as exc:
             pass
+
+        if include_optional:
+            columns_meta.extend(self.get_optional_columns_meta(start_pos=len(columns_meta) + 1))
 
         return columns_meta
 
@@ -317,11 +341,17 @@ class ExplorerService:
         if filter_spec:
             # Period (if specified and not all_periods)
             period = (filter_spec.period or "").strip()
-            if period.lower() == "current_quarter":
+            if period.lower() in ("current_quarter", "next_quarter"):
                 snap = self.resolve_snapshot(filter_spec.as_of)
                 if snap:
                     from backend.services.scopes import ScopeService
-                    period = ScopeService.quarter_of(snap.snapshot_date)
+                    cq = ScopeService.quarter_of(snap.snapshot_date)
+                    if period.lower() == "next_quarter":
+                        q_num = int(cq[1])
+                        yr = int(cq.split("-")[1])
+                        period = f"Q{q_num + 1}-{yr}" if q_num < 4 else f"Q1-{yr + 1}"
+                    else:
+                        period = cq
             if period and period not in ("all", "all_periods", ""):
                 # If it's a specific quarter
                 if re.match(r"^Q[1-4]-\d{4}$", period, re.IGNORECASE):
@@ -402,6 +432,19 @@ class ExplorerService:
             from backend.services.settings_service import SettingsService
             if SettingsService.get_exclude_reconciliation_entry(self.db):
                 conditions.append(func.coalesce(Opportunity.is_reconciliation_entry, False) == False)
+
+            # KAM Data Isolation: enforce owner match centrally
+            target_owners = None
+            if filter_spec.allowed_owners is not None:
+                target_owners = filter_spec.allowed_owners
+            elif filter_spec.user_context and getattr(filter_spec.user_context, "is_kam", False):
+                target_owners = getattr(filter_spec.user_context, "all_owner_names", [])
+
+            if target_owners is not None:
+                if len(target_owners) == 0:
+                    conditions.append(Opportunity.id == "no_access_kam_unassigned")
+                else:
+                    conditions.append(Opportunity.opportunity_owner.in_(target_owners))
 
             # Deal Types
             effective_types: Optional[List[str]] = None
@@ -687,6 +730,25 @@ class ExplorerService:
             deal_annots = {}
             custom_cols = []
 
+        # Customer Contacts enrichment (optional hidden-by-default column)
+        contacts_map: Dict[str, Any] = {}
+        contact_col_name = "Customer Contact"
+        format_contacts_fn = None
+        try:
+            from backend.services.customer_contact_service import (
+                CustomerContactService,
+                CUSTOMER_CONTACT_COLUMN_NAME,
+                format_contacts_cell,
+            )
+            contact_col_name = CUSTOMER_CONTACT_COLUMN_NAME
+            format_contacts_fn = format_contacts_cell
+            contact_svc = CustomerContactService(self.db)
+            contacts_map = contact_svc.resolve_contacts_map_for_deals(
+                [(o.opportunity_id_18, o.account_name) for o in opps]
+            )
+        except Exception:
+            contacts_map = {}
+
         for o in opps:
             row_dict = self._merge_opportunity_record(o, col_order)
             annots_for_deal = deal_annots.get(o.opportunity_id_18 or "", {})
@@ -698,6 +760,9 @@ class ExplorerService:
                 row_dict[cc.key] = val
                 if cc.label not in col_order_set:
                     row_dict[cc.label] = val
+            if format_contacts_fn is not None:
+                eff_contacts = contacts_map.get(o.opportunity_id_18 or "", [])
+                row_dict[contact_col_name] = format_contacts_fn(eff_contacts)
             rows_data.append(row_dict)
 
         return rows_data, total_count, total_acv
@@ -788,6 +853,7 @@ class ExplorerService:
         sort_dir: Optional[str] = "asc",
         export_format: str = "csv",
         row_cap: int = 10000,
+        include_contacts: Optional[bool] = None,
     ) -> Tuple[io.BytesIO, str, str]:
         conditions = [Opportunity.snapshot_id == snap.id]
         more_conds = self.build_conditions(filter_spec, filters, or_filters)
@@ -812,15 +878,52 @@ class ExplorerService:
         opps = q.all()
         col_order = self.get_column_order(snap)
 
-        records = [self._merge_opportunity_record(o, col_order) for o in opps]
+        should_include_contacts = False
+        contacts_map: Dict[str, Any] = {}
+        contact_col_name = "Customer Contact"
+        format_contacts_fn = None
+        sanitize_fn = None
+        try:
+            from backend.services.customer_contact_service import (
+                CustomerContactService,
+                CUSTOMER_CONTACT_COLUMN_NAME,
+                format_contacts_cell,
+            )
+            from backend.services.full_excel_export_service import sanitize_formula_injection
+            contact_col_name = CUSTOMER_CONTACT_COLUMN_NAME
+            format_contacts_fn = format_contacts_cell
+            sanitize_fn = sanitize_formula_injection
+            contact_svc = CustomerContactService(self.db)
+            should_include_contacts = bool(include_contacts) if include_contacts is not None else contact_svc.has_any_contacts()
+            if should_include_contacts:
+                contacts_map = contact_svc.resolve_contacts_map_for_deals(
+                    [(o.opportunity_id_18, o.account_name) for o in opps]
+                )
+        except Exception:
+            should_include_contacts = False
+
+        from backend.utils.formatters import format_months_delayed
+        records = []
+        for o in opps:
+            rec = self._merge_opportunity_record(o, col_order)
+            for md_key in ("Months Delayed (Working)", "months_delayed"):
+                if md_key in rec and rec[md_key] is not None and str(rec[md_key]).strip() != "":
+                    rec[md_key] = format_months_delayed(rec[md_key], zero_label="On schedule")
+            if should_include_contacts and format_contacts_fn is not None:
+                raw_contact = format_contacts_fn(contacts_map.get(o.opportunity_id_18 or "", []))
+                rec[contact_col_name] = sanitize_fn(raw_contact) if (sanitize_fn and raw_contact) else raw_contact
+            records.append(rec)
+
         df = pd.DataFrame(records)
         # Drop internal fields
         for internal_col in ["_id", "_opp_id_18"]:
             if internal_col in df.columns:
                 df.drop(columns=[internal_col], inplace=True)
 
-        # Reorder exactly by col_order
+        # Reorder exactly by col_order (+ optional Customer Contact at end)
         available_cols = [c for c in col_order if c in df.columns]
+        if should_include_contacts and contact_col_name in df.columns and contact_col_name not in available_cols:
+            available_cols.append(contact_col_name)
         df = df[available_cols]
 
         buf = io.BytesIO()
@@ -844,9 +947,10 @@ class ExplorerService:
         filter_spec: Optional[FilterSpec] = None,
         filters: Optional[List[FilterRule]] = None,
         or_filters: Optional[List[FilterRule]] = None,
+        user_context: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
-        Reconciles the whole snapshot against the database.
+        Reconciles the whole snapshot against the database (or KAM's snapshot slice when user_context.is_kam).
         Also calculates current filter reconciliation if filters are provided.
         """
         # 1. Whole snapshot reconciliation
@@ -855,6 +959,12 @@ class ExplorerService:
         base_filter = [Opportunity.snapshot_id == snap.id]
         if exclude_recon:
             base_filter.append(func.coalesce(Opportunity.is_reconciliation_entry, False) == False)
+        if user_context and getattr(user_context, "is_kam", False):
+            owners = list(getattr(user_context, "all_owner_names", []) or [])
+            if len(owners) == 0:
+                base_filter.append(Opportunity.id == "no_access_kam_unassigned")
+            else:
+                base_filter.append(Opportunity.opportunity_owner.in_(owners))
 
         total_count = self.db.query(Opportunity).filter(*base_filter).count()
         total_acv = float(
@@ -958,14 +1068,30 @@ class ExplorerService:
             "mismatches": [],
         }
 
-    def get_quick_filter_options(self, snap: UploadSnapshot) -> Dict[str, Any]:
+    def get_quick_filter_options(
+        self,
+        snap: UploadSnapshot,
+        user_context: Optional[Any] = None,
+        include_deleted_lost: Optional[bool] = None,
+    ) -> Dict[str, Any]:
         """
-        Extracts distinct filter options and deal counts from the snapshot.
+        Extracts distinct filter options and deal counts from the snapshot (scoped to KAM when applicable).
         """
+        base_filters = [Opportunity.snapshot_id == snap.id]
+        if user_context and getattr(user_context, "is_kam", False):
+            from backend.services.scopes import FilterSpec
+            kam_fs = FilterSpec(
+                period="all_periods",
+                sales_types=["all"],
+                include_deleted_lost=bool(include_deleted_lost),
+                user_context=user_context,
+            )
+            base_filters.extend(self.build_conditions(kam_fs, [], []))
+
         # Sales types with deal counts
         st_rows = (
             self.db.query(Opportunity.sales_type, func.count(Opportunity.id))
-            .filter(Opportunity.snapshot_id == snap.id)
+            .filter(*base_filters)
             .group_by(Opportunity.sales_type)
             .order_by(func.count(Opportunity.id).desc())
             .all()
@@ -975,7 +1101,7 @@ class ExplorerService:
         # Fiscal periods with deal counts (sorted chronologically by year, then quarter)
         fp_rows = (
             self.db.query(Opportunity.fiscal_period, func.count(Opportunity.id))
-            .filter(Opportunity.snapshot_id == snap.id)
+            .filter(*base_filters)
             .group_by(Opportunity.fiscal_period)
             .all()
         )
@@ -995,7 +1121,7 @@ class ExplorerService:
         # Forecast categories with deal counts (normalized)
         fc_rows = (
             self.db.query(Opportunity.forecast_category, func.count(Opportunity.id))
-            .filter(Opportunity.snapshot_id == snap.id)
+            .filter(*base_filters)
             .group_by(Opportunity.forecast_category)
             .all()
         )
@@ -1008,7 +1134,7 @@ class ExplorerService:
         # Regions with deal counts
         reg_rows = (
             self.db.query(Opportunity.sub_region, func.count(Opportunity.id))
-            .filter(Opportunity.snapshot_id == snap.id)
+            .filter(*base_filters)
             .group_by(Opportunity.sub_region)
             .order_by(func.count(Opportunity.id).desc())
             .all()
@@ -1018,7 +1144,7 @@ class ExplorerService:
         # Business units with deal counts
         bu_rows = (
             self.db.query(Opportunity.business_unit_raw, func.count(Opportunity.id))
-            .filter(Opportunity.snapshot_id == snap.id)
+            .filter(*base_filters)
             .group_by(Opportunity.business_unit_raw)
             .order_by(func.count(Opportunity.id).desc())
             .all()
@@ -1028,7 +1154,7 @@ class ExplorerService:
         # Approval status with deal counts (normalized)
         app_rows = (
             self.db.query(Opportunity.approval_status, func.count(Opportunity.id))
-            .filter(Opportunity.snapshot_id == snap.id)
+            .filter(*base_filters)
             .group_by(Opportunity.approval_status)
             .all()
         )
@@ -1041,7 +1167,7 @@ class ExplorerService:
         # Stage with deal counts
         stage_rows = (
             self.db.query(Opportunity.stage_number, func.count(Opportunity.id))
-            .filter(Opportunity.snapshot_id == snap.id)
+            .filter(*base_filters)
             .group_by(Opportunity.stage_number)
             .order_by(func.count(Opportunity.id).desc())
             .all()

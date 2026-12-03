@@ -484,13 +484,16 @@ class ScopeService:
                         )
                     )
                 elif b_clean and b_clean not in ("All", "Total", "Grand Total"):
-                    bu_conds.append(
-                        or_(
-                            Opportunity.business_unit_raw == b_clean,
-                            Opportunity.business_unit_primary == b_clean,
-                            Opportunity.business_unit_raw.ilike(f"%{b_clean}%"),
-                        )
-                    )
+                    # Exact BU group matching so combined groups (e.g. "Roaming; Security")
+                    # are not swept into single-BU drawers (Commented out broad ilike/primary fallback).
+                    # bu_conds.append(
+                    #     or_(
+                    #         Opportunity.business_unit_raw == b_clean,
+                    #         Opportunity.business_unit_primary == b_clean,
+                    #         Opportunity.business_unit_raw.ilike(f"%{b_clean}%"),
+                    #     )
+                    # )
+                    bu_conds.append(Opportunity.business_unit_raw == b_clean)
             if bu_conds:
                 conditions.append(or_(*bu_conds))
 

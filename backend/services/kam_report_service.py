@@ -327,6 +327,7 @@ class NumberedCanvas(canvas.Canvas):
             footer_text = (
                 f"Page {page_num} of {num_pages}   |   "
                 f"Opportunity Owner: {self.owner_name}   |   "
+                f"Period: {self.period_display}   |   "
                 f"Snapshot Date: {self.as_of_formatted}   |   "
                 f"Mobileum Confidential"
             )
@@ -1689,14 +1690,6 @@ class KamReportService:
         tot_cnt_lbl = f"{tot_cnt} {'deal' if tot_cnt == 1 else 'deals'}"
         cal_rows.append(["Total", tot_cnt_lbl, _format_currency(tot_appr), _format_currency(tot_sum_acv)])
 
-        # Col widths: [125, 65, 92, 93.945] -> sum = 375.945 pt. No collision on Approved ACV / Total ACV!
-        cal_table = _build_pdf_table(
-            headers=["Renewal Month", "Deals", "Approved ACV", "Total ACV"],
-            rows=cal_rows,
-            col_widths=[125.0, 65.0, 92.0, 93.945],
-            full_width=TWO_UP_WIDTH_PT,
-        )
-
         soon_rows = []
         ref_d_str = as_of_date[:10] if as_of_date else datetime.now(timezone.utc).strftime("%Y-%m-%d")
         try:
@@ -1719,26 +1712,54 @@ class KamReportService:
         except Exception as e:
             log.warning(f"Error computing soon_rows: {e}")
 
-        # Col widths: [135, 105, 65, 70.945] -> sum = 375.945 pt
-        soon_table = _build_pdf_table(
-            headers=["Opportunity", "Account", "ACV", "Timeline Status"],
-            rows=soon_rows,
-            col_widths=[135.0, 105.0, 65.0, 70.945],
-            empty_msg="No deals closing in the next 30 days. All renewal deadlines on track.",
-            full_width=TWO_UP_WIDTH_PT,
-        )
+        # ReportLab cannot split nested Tables inside a 1-row 2-up wrapper across pages.
+        # Stack full-width splittable tables when either side exceeds 7 rows.
+        stack_dt = len(cal_rows) > 7 or len(soon_rows) > 7
+        if stack_dt:
+            cal_table = _build_pdf_table(
+                headers=["Renewal Month", "Deals", "Approved ACV", "Total ACV"],
+                rows=cal_rows,
+                col_widths=[250.0, 140.0, 189.0, 190.89],
+                full_width=CONTENT_WIDTH_PT,
+            )
+            soon_table = _build_pdf_table(
+                headers=["Opportunity", "Account", "ACV", "Timeline Status"],
+                rows=soon_rows,
+                col_widths=[280.0, 220.0, 125.0, 144.89],
+                empty_msg="No deals closing in the next 30 days. All renewal deadlines on track.",
+                full_width=CONTENT_WIDTH_PT,
+            )
+            story.append(cal_table)
+            story.append(Spacer(1, 14))
+            story.append(soon_table)
+        else:
+            # Col widths: [125, 65, 92, 93.945] -> sum = 375.945 pt.
+            cal_table = _build_pdf_table(
+                headers=["Renewal Month", "Deals", "Approved ACV", "Total ACV"],
+                rows=cal_rows,
+                col_widths=[125.0, 65.0, 92.0, 93.945],
+                full_width=TWO_UP_WIDTH_PT,
+            )
+            # Col widths: [135, 105, 65, 70.945] -> sum = 375.945 pt
+            soon_table = _build_pdf_table(
+                headers=["Opportunity", "Account", "ACV", "Timeline Status"],
+                rows=soon_rows,
+                col_widths=[135.0, 105.0, 65.0, 70.945],
+                empty_msg="No deals closing in the next 30 days. All renewal deadlines on track.",
+                full_width=TWO_UP_WIDTH_PT,
+            )
 
-        gap_p_dt = Paragraph("", ParagraphStyle("GapDT", fontName=font_reg, fontSize=1, leading=1))
-        two_up_dt = Table([[cal_table, gap_p_dt, soon_table]], colWidths=[TWO_UP_WIDTH_PT, GAP_PT, TWO_UP_WIDTH_PT])
-        two_up_dt.setStyle(TableStyle([
-            ("FONTNAME", (0, 0), (-1, -1), font_reg),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-        ]))
-        story.append(two_up_dt)
+            gap_p_dt = Paragraph("", ParagraphStyle("GapDT", fontName=font_reg, fontSize=1, leading=1))
+            two_up_dt = Table([[cal_table, gap_p_dt, soon_table]], colWidths=[TWO_UP_WIDTH_PT, GAP_PT, TWO_UP_WIDTH_PT])
+            two_up_dt.setStyle(TableStyle([
+                ("FONTNAME", (0, 0), (-1, -1), font_reg),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ]))
+            story.append(two_up_dt)
 
         story.append(PageBreak())
 
@@ -1747,7 +1768,7 @@ class KamReportService:
         # =============================================================
         story.extend(_make_section_header(
             "Upcoming Service Expiry Schedule",
-            f"{owner_name} — Service contracts expiring within the next 60 days",
+            f"{owner_name} — Service contracts expiring within the next 60 days (by service end date; Overview uses close date)",
         ))
 
         upcoming_exp = overview_data.get("upcoming_service_expiry") or []

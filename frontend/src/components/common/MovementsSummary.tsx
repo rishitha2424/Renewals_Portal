@@ -347,6 +347,74 @@ export const MovementsSummary: React.FC<MovementsSummaryProps> = ({
           </div>
         </div>
       )}
+
+      {/* ACV Amount Changes on Existing Deals */}
+      {(movements?.acv_changes?.deals?.length ?? 0) > 0 && (() => {
+        const acvDeals: any[] = movements.acv_changes.deals || []
+        const netAcvDiff = Number(movements.acv_changes.acv || 0)
+        return (
+          <div className="mt-2">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
+                ACV Amount Changes (Existing Deals)
+              </h3>
+              <button
+                type="button"
+                onClick={() => onSelectDeals?.(`ACV Amount Changes (${acvDeals.length} deals)`, acvDeals)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 hover:bg-amber-500/20 cursor-pointer transition-colors"
+              >
+                {acvDeals.length} {acvDeals.length === 1 ? 'deal' : 'deals'} ({netAcvDiff >= 0 ? `+${acvM(netAcvDiff)}` : `-${acvM(Math.abs(netAcvDiff))}`}) · View all →
+              </button>
+            </div>
+            <div className="rounded-xl border border-[var(--border)] overflow-hidden">
+              <table className="w-full text-xs table-fixed">
+                <colgroup>
+                  <col className="w-[34%]" />
+                  <col className="w-[20%]" />
+                  <col className="w-[20%]" />
+                  <col className="w-[14%]" />
+                  <col className="w-[12%]" />
+                </colgroup>
+                <thead className="bg-[var(--bg-secondary)]">
+                  <tr>
+                    <th className="text-left px-4 py-2 font-semibold text-[var(--text-muted)]">Opportunity</th>
+                    <th className="text-right px-3 py-2 font-semibold text-[var(--text-muted)]">Old ACV</th>
+                    <th className="text-right px-3 py-2 font-semibold text-[var(--text-muted)]">New ACV</th>
+                    <th className="text-right px-3 py-2 font-semibold text-[var(--text-muted)]">Difference</th>
+                    <th className="text-center px-3 py-2 font-semibold text-[var(--text-muted)]">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {acvDeals.slice(0, 8).map((d: any) => {
+                    const diff = Number(d.delta_acv_change ?? d.acv_diff ?? 0)
+                    return (
+                      <tr key={d.opportunity_id_18} className="hover:bg-[var(--bg-secondary)] transition-colors">
+                        <td className="px-4 py-2 text-left font-medium text-[var(--text-primary)] truncate" title={d.opportunity_name}>
+                          {d.opportunity_name}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-[var(--text-muted)]">{formatCurrency(d.old_acv ?? 0)}</td>
+                        <td className="px-3 py-2 text-right font-mono font-semibold text-[var(--text-primary)]">{formatCurrency(d.new_acv ?? d.forecast_acv_amount ?? 0)}</td>
+                        <td className={`px-3 py-2 text-right font-mono font-bold ${diff >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                          {diff >= 0 ? `+${formatCurrency(diff)}` : `-${formatCurrency(Math.abs(diff))}`}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => onSelectDeals?.(`ACV Change: ${d.opportunity_name}`, [d])}
+                            className="text-xs font-bold text-[var(--brand-teal)] hover:underline cursor-pointer"
+                          >
+                            View →
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }

@@ -76,6 +76,33 @@ REQUIRED_TABLES: dict[str, set[str]] = {
         "created_at",
     },
     "notifications": {"id", "user_id", "category", "is_read", "created_at"},
+    "customer_contacts": {
+        "id",
+        "opportunity_id",
+        "account_name",
+        "account_name_norm",
+        "contact_name",
+        "email",
+        "email_norm",
+        "phone",
+        "created_by",
+        "updated_by",
+        "created_at",
+        "updated_at",
+    },
+    "customer_contact_uploads": {
+        "id",
+        "filename",
+        "replace_all",
+        "total_rows",
+        "new_count",
+        "updated_count",
+        "skipped_count",
+        "error_count",
+        "actor_id",
+        "actor_name",
+        "created_at",
+    },
 }
 
 COMMENTS_REQUIRED_TABLES: dict[str, set[str]] = {
@@ -96,6 +123,11 @@ EMAIL_LOG_REQUIRED_TABLES: dict[str, set[str]] = {
 
 NOTIFICATIONS_REQUIRED_TABLES: dict[str, set[str]] = {
     "notifications": REQUIRED_TABLES["notifications"],
+}
+
+CUSTOMER_CONTACTS_REQUIRED_TABLES: dict[str, set[str]] = {
+    "customer_contacts": REQUIRED_TABLES["customer_contacts"],
+    "customer_contact_uploads": REQUIRED_TABLES["customer_contact_uploads"],
 }
 
 

@@ -618,8 +618,20 @@ def get_kam_overview(
     insights = []
     unapproved_commit = [d for d in deals if is_deal_open(d) and d.get("forecast_category") == "Commit" and d.get("approval_status") not in ("Approved", "Approved - 2nd")]
     if unapproved_commit:
-        u_acv = sum(float(d.get("forecast_acv_amount") or 0.0) for d in unapproved_commit)
-        insights.append(f"{len(unapproved_commit)} Commit deal{'s' if len(unapproved_commit) > 1 else ''} worth ${u_acv:,.2f} {'are' if len(unapproved_commit) > 1 else 'is'} awaiting management approval.")
+        commit_pending = [d for d in unapproved_commit if d.get("approval_status") == "Pending Approval"]
+        commit_nsub = [d for d in unapproved_commit if d.get("approval_status") in ("Not submitted", "Blank", "", None)]
+        commit_rej = [d for d in unapproved_commit if d not in commit_pending and d not in commit_nsub]
+        c_parts = []
+        if commit_pending:
+            p_acv = sum(float(d.get("forecast_acv_amount") or 0.0) for d in commit_pending)
+            c_parts.append(f"{len(commit_pending)} Commit deal{'s' if len(commit_pending) != 1 else ''} worth ${p_acv:,.2f} {'are' if len(commit_pending) != 1 else 'is'} pending management approval")
+        if commit_nsub:
+            n_acv = sum(float(d.get("forecast_acv_amount") or 0.0) for d in commit_nsub)
+            c_parts.append(f"{len(commit_nsub)} Commit deal{'s' if len(commit_nsub) != 1 else ''} worth ${n_acv:,.2f} {'are' if len(commit_nsub) != 1 else 'is'} not yet submitted for approval")
+        if commit_rej:
+            r_acv = sum(float(d.get("forecast_acv_amount") or 0.0) for d in commit_rej)
+            c_parts.append(f"{len(commit_rej)} Commit deal{'s' if len(commit_rej) != 1 else ''} worth ${r_acv:,.2f} {'are' if len(commit_rej) != 1 else 'is'} rejected")
+        insights.append("; ".join(c_parts) + ".")
     else:
         insights.append("All Commit category deals are approved.")
 
@@ -812,7 +824,7 @@ def get_kam_overview(
     recon_acv = round(sum(float(o.forecast_acv_amount or 0.0) for o in recon_opps), 2)
     recon_acv_str = f"-${abs(recon_acv):,.2f}" if recon_acv < 0 else f"${recon_acv:,.2f}"
     notes_parts = []
-    if recon_cnt > 0:
+    if recon_cnt > 0 and not (ctx and ctx.is_kam):
         notes_parts.append(f"{recon_cnt} reconciliation {'entry' if recon_cnt == 1 else 'entries'} ({recon_acv_str}) {'is' if recon_cnt == 1 else 'are'} excluded from these totals.")
     if len(missing_dates_deals) > 0:
         notes_parts.append(f"{len(missing_dates_deals)} deal{'s' if len(missing_dates_deals) != 1 else ''} have no service dates.")

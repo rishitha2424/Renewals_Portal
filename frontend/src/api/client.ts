@@ -281,6 +281,7 @@ export const getV2RegionalBreakdown = (filterSpec?: Partial<FilterSpec>) => {
 export const getV2OverviewDeals = (params: {
   category?: string
   region?: string
+  country?: string | string[]
   approval_status?: string
   bu?: string
   ageing?: string
@@ -307,8 +308,11 @@ export const getV2OverviewDeals = (params: {
   deals: any[]
 }> => {
   const state = useAppStore.getState()
-  const { filterSpec, compare, ...rest } = params
+  const { filterSpec, compare, country, ...rest } = params
   const baseFilters: any = { ...state.globalFilters, ...filterSpec, ...rest }
+  if (country !== undefined) {
+    baseFilters.country = Array.isArray(country) ? country.join('||') : country
+  }
   if (compare) {
     baseFilters.compare = compare
   } else {
@@ -500,6 +504,8 @@ export const getV2ExpiryDeals = async (params: {
   slippage?: boolean
   period_type?: string
   kind?: string
+  compare?: string
+  grid_year?: string
   filterSpec?: Partial<FilterSpec>
 } = {}) => {
   const state = useAppStore.getState()
@@ -509,6 +515,8 @@ export const getV2ExpiryDeals = async (params: {
   if (params.as_of) p.as_of = params.as_of
   if (params.slippage !== undefined) p.slippage = params.slippage
   if (params.kind) p.kind = params.kind
+  if (params.compare) p.compare = params.compare
+  if (params.grid_year) p.grid_year = params.grid_year
   p.period_type = params.period_type || 'fiscal'
   if (params.exclude_deleted_lost !== undefined) p.include_deleted_lost = !params.exclude_deleted_lost
   const res = await api.get('/v2/expiry/deals', { params: p })
@@ -535,7 +543,9 @@ export const getApprovalsDeals = async (
   min_acv?: number,
   max_acv?: number,
   deal_ids?: string,
-  kind?: string
+  kind?: string,
+  compare?: string,
+  movement_group?: string
 ) => {
   const state = useAppStore.getState()
   const params: any = buildFilterParams({ ...state.globalFilters, ...filterSpec })
@@ -548,6 +558,8 @@ export const getApprovalsDeals = async (
   if (max_acv !== undefined && max_acv !== null) params.max_acv = max_acv
   if (deal_ids) params.deal_ids = deal_ids
   if (kind) params.kind = kind
+  if (compare) params.compare = compare
+  if (movement_group) params.movement_group = movement_group
   if (include_deleted_lost !== undefined) params.include_deleted_lost = include_deleted_lost
   return api.get('/v2/approvals/deals', { params }).then(r => r.data)
 }
@@ -608,9 +620,10 @@ export const getFilterOptions = async (asOf?: string | null) => {
 }
 
 // ── V2 Data Explorer ───────────────────────────────────────────────────
-export const getExplorerColumns = async (asOf?: string | null) => {
+export const getExplorerColumns = async (asOf?: string | null, includeOptional: boolean = false) => {
   const params: any = {}
   if (asOf) params.as_of = asOf
+  if (includeOptional) params.include_optional = true
   const res = await api.get('/v2/explorer/columns', { params })
   return res.data
 }
@@ -625,7 +638,8 @@ export const getExplorerRows = async (payload: any, asOf?: string | null) => {
 export const exportExplorerData = async (payload: any, asOf?: string | null) => {
   const params: any = {}
   if (asOf) params.as_of = asOf
-  const res = await api.post('/v2/explorer/export', payload, {
+  const body = { include_contacts: true, ...(payload || {}) }
+  const res = await api.post('/v2/explorer/export', body, {
     params,
     responseType: 'blob',
   })
@@ -643,9 +657,10 @@ export const getExplorerReconcile = async (asOf?: string | null, payload?: any) 
   return res.data
 }
 
-export const getExplorerQuickFilters = async (asOf?: string | null) => {
+export const getExplorerQuickFilters = async (asOf?: string | null, includeDeletedLost?: boolean) => {
   const params: any = {}
   if (asOf) params.as_of = asOf
+  if (includeDeletedLost !== undefined) params.include_deleted_lost = includeDeletedLost
   const res = await api.get('/v2/explorer/quick-filters', { params })
   return res.data
 }
@@ -788,10 +803,12 @@ export const downloadExplorerData = async (params: {
   format: 'xlsx' | 'csv'
   rows: 'all' | 'filtered'
   payload: any
+  include_contacts?: boolean
 }): Promise<{ data: Blob; filename: string }> => {
   const queryParams: any = {
     format: params.format,
     rows: params.rows,
+    include_contacts: params.include_contacts ?? true,
   }
   if (params.as_of) queryParams.as_of = params.as_of
   const res = await api.post('/v2/explorer/download', params.payload, {
@@ -1260,7 +1277,7 @@ export interface DealMessageDetail {
 }
 
 export const getMessageThreads = async (
-  params: { deal_id?: string; thread_status?: string } = {},
+  params: { deal_id?: string; thread_status?: string; q?: string; owner?: string; sender?: string } = {},
   signal?: AbortSignal
 ) => {
   const res = await api.get('/messages/threads', { params, signal })
@@ -1660,6 +1677,162 @@ export const approveSSOAccessRequest = async (
 export const dismissSSOAccessRequest = async (requestId: string): Promise<{ status: string }> => {
   const res = await api.post(`/admin/sso/access-requests/${requestId}/dismiss`)
   return res.data
+}
+
+// ── Customer Contacts ───────────────────────────────────────────────────
+export interface CustomerContact {
+  id: string
+  opportunity_id: string | null
+  account_name: string | null
+  contact_name: string
+  email: string
+  phone: string | null
+  scope: 'opportunity' | 'account'
+  is_effective?: boolean
+  created_by: string | null
+  updated_by: string | null
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface CustomerContactResolution {
+  opportunity_id: string
+  account_name: string | null
+  winning_scope: 'opportunity' | 'account' | null
+  effective_contacts: CustomerContact[]
+  opportunity_contacts: CustomerContact[]
+  account_contacts: CustomerContact[]
+  formatted_summary: string
+}
+
+export interface ContactUploadErrorRow {
+  row: number
+  opportunity_id: string
+  account_name: string
+  contact_name: string
+  email: string
+  phone: string
+  error: string
+}
+
+export interface ContactUploadPreviewRow {
+  row: number
+  action: 'new' | 'updated' | 'skipped'
+  opportunity_id: string | null
+  account_name: string | null
+  contact_name: string
+  email: string
+  phone: string | null
+}
+
+export interface ContactUploadPreview {
+  replace_all: boolean
+  total_rows: number
+  new_count: number
+  updated_count: number
+  skipped_count: number
+  error_count: number
+  error_rows: ContactUploadErrorRow[]
+  preview_rows: ContactUploadPreviewRow[]
+}
+
+export interface ContactUploadRecord {
+  id: string
+  filename: string
+  replace_all: boolean
+  total_rows: number
+  new_count: number
+  updated_count: number
+  skipped_count: number
+  error_count: number
+  actor_name: string | null
+  created_at: string | null
+}
+
+export const getOpportunityContacts = async (
+  oppId: string,
+  snapshotId?: string | null
+): Promise<CustomerContactResolution> => {
+  const params: any = {}
+  if (snapshotId) params.snapshot_id = snapshotId
+  const res = await api.get(`/contacts/opportunity/${encodeURIComponent(oppId)}`, { params })
+  return res.data
+}
+
+export const listContacts = async (params?: {
+  search?: string
+  scope?: 'opportunity' | 'account' | ''
+  page?: number
+  page_size?: number
+}): Promise<{ items: CustomerContact[]; total: number; page: number; page_size: number }> => {
+  const res = await api.get('/contacts', { params })
+  return res.data
+}
+
+export const createOrUpsertContact = async (payload: {
+  opportunity_id?: string | null
+  account_name?: string | null
+  contact_name?: string
+  email: string
+  phone?: string | null
+}): Promise<{ item: CustomerContact; created: boolean }> => {
+  const res = await api.post('/contacts', payload)
+  return res.data
+}
+
+export const updateContact = async (
+  contactId: string,
+  payload: {
+    opportunity_id?: string | null
+    account_name?: string | null
+    contact_name?: string
+    email: string
+    phone?: string | null
+  }
+): Promise<{ item: CustomerContact }> => {
+  const res = await api.put(`/contacts/${encodeURIComponent(contactId)}`, payload)
+  return res.data
+}
+
+export const deleteContact = async (contactId: string): Promise<{ status: string; id: string }> => {
+  const res = await api.delete(`/contacts/${encodeURIComponent(contactId)}`)
+  return res.data
+}
+
+export const downloadContactsTemplate = async (): Promise<{ data: Blob; filename: string }> => {
+  const res = await api.get('/contacts/template', { responseType: 'blob' })
+  return { data: res.data, filename: 'customer_contacts_template.xlsx' }
+}
+
+export const previewContactsUpload = async (
+  file: File,
+  replaceAll: boolean = false
+): Promise<ContactUploadPreview> => {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('replace_all', String(replaceAll))
+  const res = await api.post('/contacts/upload/preview', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return res.data
+}
+
+export const commitContactsUpload = async (
+  file: File,
+  replaceAll: boolean = false
+): Promise<{ upload: ContactUploadRecord; error_rows: ContactUploadErrorRow[] }> => {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('replace_all', String(replaceAll))
+  const res = await api.post('/contacts/upload/commit', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return res.data
+}
+
+export const getContactUploadHistory = async (limit: number = 50): Promise<ContactUploadRecord[]> => {
+  const res = await api.get('/contacts/uploads', { params: { limit } })
+  return res.data.items || []
 }
 
 

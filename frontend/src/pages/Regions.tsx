@@ -22,8 +22,8 @@ import {
   ArrowUp
 } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
-import api from '@/api/client'
-import { formatACV, formatCount } from '@/utils/format'
+import api, { buildFilterParams } from '@/api/client'
+import { formatACV, formatCount, formatSignedACV, formatSignedCount } from '@/utils/format'
 import Card from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { PageNoSnapshotState } from '@/components/ui/PageNoSnapshotState'
@@ -73,25 +73,32 @@ function RegionsContent() {
   const [sortCol, setSortCol] = useState<string>('acv')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
+  const { globalFilters } = useAppStore()
+
   // Fetch Summary
   const { data: summary, isLoading, error, refetch } = useQuery({
-    queryKey: ['v2-regions-summary', activeSnapshotId, compare],
+    queryKey: ['v2-regions-summary', activeSnapshotId, compare, globalFilters],
     queryFn: async () => {
-      const res = await api.get('/v2/regions/summary', {
-        params: { as_of: activeSnapshotId ?? undefined, compare }
+      const params = buildFilterParams({
+        ...globalFilters,
+        as_of: activeSnapshotId ?? undefined,
+        compare,
       })
+      const res = await api.get('/v2/regions/summary', { params })
       return res.data
     },
   })
 
   // Fetch Selected Region details if a region is selected
   const { data: regionDetail, isLoading: isDetailLoading } = useQuery({
-    queryKey: ['v2-regions-detail', activeSnapshotId, selectedRegion],
+    queryKey: ['v2-regions-detail', activeSnapshotId, selectedRegion, globalFilters],
     queryFn: async () => {
       if (!selectedRegion) return null
-      const res = await api.get(`/v2/regions/${selectedRegion}/summary`, {
-        params: { as_of: activeSnapshotId ?? undefined }
+      const params = buildFilterParams({
+        ...globalFilters,
+        as_of: activeSnapshotId ?? undefined,
       })
+      const res = await api.get(`/v2/regions/${encodeURIComponent(selectedRegion)}/summary`, { params })
       return res.data
     },
     enabled: Boolean(selectedRegion)
@@ -102,7 +109,7 @@ function RegionsContent() {
     queryKey: ['v2-regions-movements', activeSnapshotId, selectedRegion, moveCompare],
     queryFn: async () => {
       if (!selectedRegion) return null
-      const res = await api.get(`/v2/regions/${selectedRegion}/movements`, {
+      const res = await api.get(`/v2/regions/${encodeURIComponent(selectedRegion)}/movements`, {
         params: { as_of: activeSnapshotId ?? undefined, compare: moveCompare }
       })
       return res.data
@@ -115,7 +122,7 @@ function RegionsContent() {
     queryKey: ['v2-regions-top', activeSnapshotId, selectedRegion],
     queryFn: async () => {
       if (!selectedRegion) return null
-      const res = await api.get(`/v2/regions/${selectedRegion}/top-opportunities`, {
+      const res = await api.get(`/v2/regions/${encodeURIComponent(selectedRegion)}/top-opportunities`, {
         params: { as_of: activeSnapshotId ?? undefined }
       })
       return res.data
@@ -125,10 +132,14 @@ function RegionsContent() {
 
   // Fetch Deals for Modal
   const { data: dealsData, isLoading: isDealsLoading } = useQuery({
-    queryKey: ['v2-regions-deals', activeSnapshotId, modalFilters],
+    queryKey: ['v2-regions-deals', activeSnapshotId, modalFilters, globalFilters],
     queryFn: async () => {
+      const baseParams = buildFilterParams({
+        ...globalFilters,
+        as_of: activeSnapshotId ?? undefined,
+      })
       const res = await api.get('/v2/regions/deals', {
-        params: { as_of: activeSnapshotId ?? undefined, ...modalFilters }
+        params: { ...baseParams, ...modalFilters }
       })
       return res.data
     },
@@ -225,43 +236,95 @@ function RegionsContent() {
     setModalOpen(true)
   }
 
-  const renderDelta = (countDelta?: number | null, acvDelta?: number | null, isLastWeek: boolean = false, compact: boolean = false) => {
+  const renderDelta = (
+    countDelta?: number | null,
+    acvDelta?: number | null,
+    isLastWeek: boolean = false,
+    compact: boolean = false,
+    onDeltaClick?: (e: React.MouseEvent | React.KeyboardEvent) => void
+  ) => {
     const label = compact ? (isLastWeek ? 'vs 7d' : 'vs yday') : (isLastWeek ? 'vs last week' : 'vs yesterday')
     if (countDelta === null || countDelta === undefined || acvDelta === null || acvDelta === undefined) {
       return (
-        <div className={cn("flex items-center justify-between text-[var(--text-muted)] opacity-60", compact ? "text-xs leading-tight" : "text-xs")}>
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={cn("flex items-center justify-between text-[var(--text-muted)] opacity-60 cursor-default", compact ? "text-xs leading-tight" : "text-xs")}
+        >
           <span>{label}</span>
-          <span className="tabular-nums text-slate-400 dark:text-slate-500 font-normal">n/a</span>
+          <span className="tabular-nums text-slate-400 dark:text-slate-500 font-normal">No baseline available</span>
         </div>
       )
     }
 
-    const val = metricMode === 'Count' ? countDelta : acvDelta
-    if (val === 0) {
+    const clickable = Boolean(onDeltaClick)
+    const countZero = countDelta === 0
+    const acvZero = acvDelta === 0
+
+    if (countZero && acvZero) {
       return (
-        <div className={cn("flex items-center justify-between text-[var(--text-muted)] opacity-60", compact ? "text-xs leading-tight" : "text-xs")}>
+        <div
+          role={clickable ? 'button' : undefined}
+          tabIndex={clickable ? 0 : undefined}
+          onClick={(e) => {
+            e.stopPropagation()
+            onDeltaClick?.(e)
+          }}
+          onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onDeltaClick?.(e) } } : undefined}
+          className={cn(
+            "flex items-center justify-between text-[var(--text-muted)]",
+            clickable ? "cursor-pointer hover:underline" : "opacity-80",
+            compact ? "text-xs leading-tight" : "text-xs"
+          )}
+        >
           <span>{label}</span>
-          <span className="tabular-nums">—</span>
+          <span className="tabular-nums text-slate-500 dark:text-slate-400 font-medium">
+            {metricMode === 'Amount' ? '$0' : metricMode === 'Count' ? '0' : '0 · $0'}
+          </span>
         </div>
       )
     }
 
-    const isPos = val > 0
-    const color = isPos ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'
-
-    let text = ''
-    if (metricMode === 'Amount') {
-      text = (isPos ? '+' : '') + formatACV(acvDelta)
-    } else if (metricMode === 'Count') {
-      text = (isPos ? '+' : '') + formatCount(countDelta)
-    } else {
-      text = `${isPos ? '+' : ''}${formatCount(countDelta)} · ${isPos ? '+' : ''}${formatACV(acvDelta)}`
-    }
+    const countColor = countZero
+      ? 'text-slate-500 dark:text-slate-400 font-medium'
+      : countDelta > 0
+      ? 'text-teal-700 dark:text-teal-300 font-semibold'
+      : 'text-rose-600 dark:text-rose-400 font-semibold'
+    const acvColor = acvZero
+      ? 'text-slate-500 dark:text-slate-400 font-medium'
+      : acvDelta > 0
+      ? 'text-teal-700 dark:text-teal-300 font-semibold'
+      : 'text-rose-600 dark:text-rose-400 font-semibold'
 
     return (
-      <div className={cn("flex items-center justify-between gap-2", compact ? "text-xs leading-tight" : "text-xs")}>
-        <span className="text-[var(--text-muted)] font-normal shrink-0">{label}</span>
-        <span className={`tabular-nums ${color}`}>{text}</span>
+      <div
+        role={clickable ? 'button' : undefined}
+        tabIndex={clickable ? 0 : undefined}
+        onClick={(e) => {
+          e.stopPropagation()
+          onDeltaClick?.(e)
+        }}
+        onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onDeltaClick?.(e) } } : undefined}
+        className={cn(
+          "flex items-center justify-between gap-2 transition-colors",
+          compact ? "text-xs leading-tight" : "text-xs",
+          clickable && "cursor-pointer hover:underline rounded px-1 -mx-1"
+        )}
+        title={clickable ? `Click to view changed deals ${label}` : undefined}
+      >
+        <span className="text-[var(--text-muted)] font-normal">{label}</span>
+        <span className="tabular-nums font-semibold">
+          {metricMode === 'Amount' ? (
+            <span className={acvColor}>{formatSignedACV(acvDelta)}</span>
+          ) : metricMode === 'Count' ? (
+            <span className={countColor}>{formatSignedCount(countDelta)}</span>
+          ) : (
+            <>
+              <span className={countColor}>{formatSignedCount(countDelta)}</span>
+              <span className="text-[var(--text-muted)] mx-1">·</span>
+              <span className={acvColor}>{formatSignedACV(acvDelta)}</span>
+            </>
+          )}
+        </span>
       </div>
     )
   }
@@ -319,9 +382,10 @@ function RegionsContent() {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
+          {/* Decorative icon commented out:
           <div className="p-2.5 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-xl border border-blue-500/20 shadow-sm">
             <Globe2 className="w-6 h-6" />
-          </div>
+          </div> */}
           <div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Regions</h1>
             <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2 mt-0.5">
@@ -363,7 +427,7 @@ function RegionsContent() {
         </div>
       )}
 
-      {/* Top Territory Overview Bar */}
+      {/* Top Territory Overview Bar commented out above region tiles (kept below under Region Matrix heading):
       <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <div>
           <span className="text-[10px] text-[var(--text-muted)] block uppercase font-medium">Top Region</span>
@@ -386,7 +450,7 @@ function RegionsContent() {
             View all deals ({formatCount(summary?.total?.count ?? 0)}) →
           </button>
         </div>
-      </div>
+      </div> */}
 
       {/* 3 Region Tiles per row */}
       <div id="regions-tiles" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 scroll-mt-24">
@@ -396,6 +460,7 @@ function RegionsContent() {
           const isSelected = selectedRegion === rname
           const regColor = getRegionColor(rname)
           const fcList = ['Closed', 'Commit', 'Best Case', 'Pipeline'] as const
+          const fcSum = fcList.reduce((s, fc) => s + Math.max(0, reg.cells?.[fc]?.acv ?? 0), 0) || Math.max(reg.acv || 0, 1)
 
           return (
             <div
@@ -412,18 +477,19 @@ function RegionsContent() {
               }}
               style={{
                 borderLeftColor: regColor,
+                backgroundImage: `linear-gradient(135deg, ${regColor}12 0%, transparent 55%)`,
                 ...(isSelected ? { boxShadow: `0 0 0 2px ${regColor}` } : {}),
               }}
               className={cn(
                 'rounded-xl bg-[var(--bg-card)] border border-[var(--border)] border-l-4 shadow-[var(--card-shadow)]',
-                'p-4 sm:p-5 flex flex-col justify-between h-full transition-all duration-150 select-none cursor-pointer hover:-translate-y-0.5 hover:shadow-md'
+                'p-3 sm:p-3.5 flex flex-col justify-between h-full transition-all duration-150 select-none cursor-pointer hover:-translate-y-0.5 hover:shadow-md'
               )}
             >
-              <div className="flex items-stretch justify-between gap-3 h-full">
-                {/* Left side: Region name, ACV, share badge, View deals, compact vs yday / vs 7d */}
-                <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
+              <div className="flex items-stretch justify-between gap-2.5 h-full">
+                {/* Left side: Region name, ACV, share badge, thin stacked bar, View deals, compact vs yday / vs 7d */}
+                <div className="min-w-0 flex-1 flex flex-col justify-between gap-1.5">
                   <div>
-                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <div className="flex items-center justify-between gap-1.5 mb-0.5">
                       <span
                         className="text-xs sm:text-sm font-bold uppercase tracking-wider truncate"
                         style={{ color: regColor }}
@@ -433,7 +499,7 @@ function RegionsContent() {
                       </span>
                       {isSelected && (
                         <span
-                          className="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-bold border shrink-0"
+                          className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold border shrink-0"
                           style={{ backgroundColor: `${regColor}20`, color: regColor, borderColor: `${regColor}40` }}
                         >
                           <Check className="w-3 h-3" /> Selected
@@ -442,17 +508,36 @@ function RegionsContent() {
                     </div>
 
                     <div className="flex flex-wrap items-baseline gap-1.5">
-                      <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-primary)] tabular-nums">
+                      <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--text-primary)] tabular-nums">
                         {metricMode === 'Count'
                           ? formatCount(reg.count)
                           : metricMode === 'Amount'
                             ? formatACV(reg.acv)
                             : `${formatCount(reg.count)} · ${formatACV(reg.acv)}`}
                       </span>
-                      <span className="text-xs font-bold px-1.5 py-0.5 rounded-full bg-[var(--bg-secondary)] border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
+                      <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--bg-secondary)] border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
                         {reg.pct_acv}% share
                       </span>
                     </div>
+
+                    {/* Thin stacked horizontal bar showing Closed/Commit/Best Case/Pipeline mix commented out per polish request:
+                    <div
+                      className="h-1.5 w-full rounded-full overflow-hidden flex bg-[var(--bg-secondary)] mt-1.5"
+                      aria-hidden="true"
+                    >
+                      {fcList.map((fc) => {
+                        const val = Math.max(0, reg.cells?.[fc]?.acv ?? 0)
+                        const widthPct = fcSum > 0 ? (val / fcSum) * 100 : 0
+                        if (widthPct <= 0) return null
+                        return (
+                          <div
+                            key={fc}
+                            style={{ width: `${widthPct}%`, backgroundColor: FORECAST_COLORS[fc] }}
+                            title={`${fc}: ${formatACV(val)}`}
+                          />
+                        )
+                      })}
+                    </div> */}
 
                     <button
                       type="button"
@@ -466,14 +551,14 @@ function RegionsContent() {
                     </button>
                   </div>
 
-                  <div className="space-y-0.5 pt-1.5 border-t border-[var(--border-subtle)] max-w-[170px]">
-                    {renderDelta(reg.delta_yesterday?.count, reg.delta_yesterday?.acv, false, true)}
-                    {renderDelta(reg.delta_lastweek?.count, reg.delta_lastweek?.acv, true, true)}
+                  <div className="space-y-0.5 pt-1 border-t border-[var(--border-subtle)] max-w-[190px]">
+                    {renderDelta(reg.delta_yesterday?.count, reg.delta_yesterday?.acv, false, true, () => handleDrill(`Changed deals - ${rname} vs yesterday`, { region: rname, kind: 'delta_yesterday', compare: 'yesterday' }))}
+                    {renderDelta(reg.delta_lastweek?.count, reg.delta_lastweek?.acv, true, true, () => handleDrill(`Changed deals - ${rname} vs last week`, { region: rname, kind: 'delta_lastweek', compare: 'last_week' }))}
                   </div>
                 </div>
 
-                {/* Right side: Closed, Commit, Best Case, Pipeline dominates right side */}
-                <div className="shrink-0 w-44 sm:w-52 pl-3.5 border-l border-[var(--border-subtle)] flex flex-col justify-center gap-2">
+                {/* Right side: Closed, Commit, Best Case, Pipeline compact rows */}
+                <div className="shrink-0 w-40 sm:w-44 pl-3 border-l border-[var(--border-subtle)] flex flex-col justify-center gap-1">
                   {fcList.map((fc) => {
                     const fcAcv = reg.cells?.[fc]?.acv ?? 0
                     return (
@@ -484,17 +569,18 @@ function RegionsContent() {
                           e.stopPropagation()
                           handleDrill(`${rname} - ${fc}`, { region: rname, category: fc })
                         }}
-                        className="flex items-center justify-between gap-2.5 py-0.5 px-1.5 rounded-md hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer text-left"
+                        className="flex items-center justify-between gap-2 py-0.5 px-1 rounded-md hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer text-left"
                         title={`${rname} · ${fc}: ${formatACV(fcAcv)}`}
                       >
-                        <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[var(--text-secondary)] truncate">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-normal text-[var(--text-secondary)] truncate">
                           <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            className="w-2 h-2 rounded-full shrink-0"
                             style={{ backgroundColor: FORECAST_COLORS[fc] }}
                           />
                           {fc}
                         </span>
-                        <span className="text-sm font-extrabold text-[var(--text-primary)] tabular-nums shrink-0">
+                        {/* Old bold dark category value class commented out: text-sm font-extrabold text-[var(--text-primary)] */}
+                        <span className="text-xs font-normal text-[var(--text-secondary)] tabular-nums shrink-0">
                           {formatACV(fcAcv)}
                         </span>
                       </button>
@@ -587,8 +673,10 @@ function RegionsContent() {
                     subtitle={`${resolvedRegionDetail.pct_acv}% of portfolio`}
                     onClick={() => handleDrill(`${selectedRegion} Deals`, { region: selectedRegion })}
                     viewDealsText="View deals →"
-                    deltaYesterday={{ count: resolvedRegionDetail.delta_yesterday?.count, acv: resolvedRegionDetail.delta_yesterday?.acv }}
-                    deltaLastWeek={{ count: resolvedRegionDetail.delta_lastweek?.count, acv: resolvedRegionDetail.delta_lastweek?.acv }}
+                    deltaYesterday={resolvedRegionDetail.delta_yesterday ?? null}
+                    deltaLastWeek={resolvedRegionDetail.delta_lastweek ?? null}
+                    onDeltaYesterdayClick={() => handleDrill(`Changed deals - ${selectedRegion} vs yesterday`, { region: selectedRegion, kind: 'delta_yesterday', compare: 'yesterday' })}
+                    onDeltaLastWeekClick={() => handleDrill(`Changed deals - ${selectedRegion} vs last week`, { region: selectedRegion, kind: 'delta_lastweek', compare: 'last_week' })}
                   />
 
                   {/* 2. Commit Coverage & Portfolio Gap */}
@@ -1012,12 +1100,14 @@ function RegionsContent() {
                   const leftAcv = movementsData?.slipped_out?.acv || movementsData?.left_slice?.acv || 0
                   const posMoves = movementsData?.positive_moves?.reduce((s: number, m: any) => s + (m.acv || 0), 0) || 0
                   const negMoves = movementsData?.negative_moves?.reduce((s: number, m: any) => s + (m.acv || 0), 0) || 0
-                  const netChange = movementsData?.net_acv_change ?? ((newAcv - leftAcv) + (posMoves - negMoves))
+                  const acvChangesList: any[] = movementsData?.acv_changes || []
+                  const acvChangesNet = movementsData?.acv_changes_summary?.acv ?? acvChangesList.reduce((s: number, d: any) => s + (d.delta_acv_change ?? d.acv_diff ?? 0), 0)
+                  const netChange = movementsData?.net_acv_change ?? ((newAcv - leftAcv) + (posMoves - negMoves) + acvChangesNet)
                   const newDealsCount = movementsData?.new_to_slice?.count || 0
                   const leftDealsCount = movementsData?.left_slice?.count || movementsData?.slipped_out?.count || 0
                   const catMovesCount = movementsData?.category_moves?.length || 0
                   const appMovesCount = movementsData?.approval_moves?.length || 0
-                  const totalMovements = catMovesCount + appMovesCount + (newDealsCount > 0 ? 1 : 0) + (leftDealsCount > 0 ? 1 : 0)
+                  const totalMovements = catMovesCount + appMovesCount + (newDealsCount > 0 ? 1 : 0) + (leftDealsCount > 0 ? 1 : 0) + (acvChangesList.length > 0 ? 1 : 0)
 
                   return (
                     <div className="card p-5 flex flex-col justify-between h-full border border-[var(--border)] shadow-xs">
@@ -1129,6 +1219,24 @@ function RegionsContent() {
                                   </span>
                                   <span className="text-[10px] text-rose-600/80 dark:text-rose-400/80 font-medium">
                                     {formatCount(movementsData.slipped_out.count)} {movementsData.slipped_out.count === 1 ? 'deal' : 'deals'}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                            {acvChangesList.length > 0 && (
+                              <div
+                                className="flex justify-between items-center p-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/15 cursor-pointer transition-colors border border-amber-500/30 text-xs shadow-xs"
+                                onClick={() => handleDrill(`${selectedRegion} · ACV Amount Changes`, { region: selectedRegion, deals: acvChangesList })}
+                              >
+                                <span className="font-bold flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
+                                  ACV Amount Changes (Existing Deals)
+                                </span>
+                                <div className="text-right">
+                                  <span className={cn("font-bold font-mono text-xs block", acvChangesNet >= 0 ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300")}>
+                                    {acvChangesNet >= 0 ? `+${formatACV(acvChangesNet)}` : `-${formatACV(Math.abs(acvChangesNet))}`}
+                                  </span>
+                                  <span className="text-[10px] text-amber-700/80 dark:text-amber-300/80 font-medium">
+                                    {formatCount(acvChangesList.length)} {acvChangesList.length === 1 ? 'deal' : 'deals'}
                                   </span>
                                 </div>
                               </div>
@@ -1283,7 +1391,7 @@ function RegionsContent() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
-              <Globe2 className="w-5 h-5 text-blue-500" />
+              {/* Decorative icon commented out: <Globe2 className="w-5 h-5 text-blue-500" /> */}
               Region Matrix
             </h2>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">Two-dimensional cross tabs by forecast category and approval status across regions</p>
@@ -1331,12 +1439,11 @@ function RegionsContent() {
           </div>
         </div>
 
+        {/* Split into two horizontal CardRow pairs so sibling cards match height cleanly without stretching table rows */}
         <CardRow cols="minmax(0, 1.18fr) minmax(0, 1fr)" gap="gap-6">
-          {/* Stacked left column: two heat map cards filling height cleanly without horizontal scroll */}
-          <div className="flex flex-col gap-6 w-full max-w-full h-full min-w-0">
-            <div className="card p-4 sm:p-5 border border-[var(--border)] shadow-xs flex-1 flex flex-col justify-between">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3 shrink-0">Forecast category by region</h3>
-              <div className="flex-1 min-h-0 flex flex-col">
+          <div className="card p-4 sm:p-5 border border-[var(--border)] shadow-xs h-full flex flex-col">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3 shrink-0">Forecast category by region</h3>
+            <div className="flex flex-col">
               {(() => {
                 const rawFc = summary.categories && summary.categories.length > 0 ? summary.categories : Object.keys(summary.totals?.categories || {})
                 const displayFc = rawFc.filter((fc: string) => {
@@ -1346,7 +1453,9 @@ function RegionsContent() {
                 const gridDeltasFc = {
                   yesterday: {
                     rows: regions.reduce((acc: any, r: any) => ({ ...acc, [r.region]: r.delta_yesterday }), {}),
-                    category: summary.totals?.categories,
+                    category: Object.fromEntries(
+                      Object.entries(summary.totals?.categories || {}).map(([c, v]: [string, any]) => [c, v?.delta_yesterday ?? null])
+                    ),
                     grand: summary.total?.delta_yesterday,
                     matrix: regions.reduce((acc: any, r: any) => ({
                       ...acc,
@@ -1357,7 +1466,9 @@ function RegionsContent() {
                   },
                   lastweek: {
                     rows: regions.reduce((acc: any, r: any) => ({ ...acc, [r.region]: r.delta_lastweek }), {}),
-                    category: summary.totals?.categories,
+                    category: Object.fromEntries(
+                      Object.entries(summary.totals?.categories || {}).map(([c, v]: [string, any]) => [c, v?.delta_lastweek ?? null])
+                    ),
                     grand: summary.total?.delta_lastweek,
                     matrix: regions.reduce((acc: any, r: any) => ({
                       ...acc,
@@ -1390,25 +1501,146 @@ function RegionsContent() {
                       else if (!rowLabel) handleDrill(`All Regions - ${col}`, { category: col })
                       else handleDrill(`${rowLabel} - ${col}`, { region: rowLabel, category: col })
                     }}
+                    onDeltaClick={(rowLabel, col, kind, t) => handleDrill(
+                      t.startsWith('Changed deals') ? t : `Changed deals - ${rowLabel || 'All Regions'}${col ? ` · ${col}` : ''} vs ${kind === 'delta_lastweek' ? 'last week' : 'yesterday'}`,
+                      {
+                        ...(rowLabel ? { region: rowLabel } : {}),
+                        ...(col ? { category: col } : {}),
+                        kind,
+                        compare: kind === 'delta_lastweek' ? 'last_week' : 'yesterday',
+                      }
+                    )}
                     compareDate={compare === 'yesterday' ? summary.yesterday_date : summary.lastweek_date}
                     yesterdayDate={summary.yesterday_date}
                     lastweekDate={summary.lastweek_date}
                     hideCardWrapper={true}
-                    fillHeight={true}
+                    fillHeight={false}
                   />
                 )
               })()}
-              </div>
             </div>
+          </div>
 
-            <div className="card p-4 sm:p-5 border border-[var(--border)] shadow-xs flex-1 flex flex-col justify-between">
+          <Card id="regions-acv-share-chart" className="p-4 sm:p-5 border border-[var(--border)] border-l-4 border-l-[#00A3AD] shadow-[var(--card-shadow)] h-full flex flex-col justify-between">
+            <div className="pb-2 border-b border-[var(--border-subtle)] shrink-0">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                Regional ACV share
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                ACV contribution and deal volume by territory
+              </p>
+            </div>
+            {(() => {
+              const sortedShareRegions = [...(summary.regions || [])].sort(
+                (a: any, b: any) => (b.acv || 0) - (a.acv || 0)
+              )
+              const maxShareAcv = Math.max(...sortedShareRegions.map((r: any) => r.acv || 0), 1)
+              const colCount = Math.max(1, sortedShareRegions.length)
+              const colTemplate = `repeat(${colCount}, minmax(0, 1fr))`
+
+              return (
+                <div className="flex-1 flex flex-col justify-between pt-2 min-h-[220px]">
+                  {/* Plot area sized to match compact Forecast category table height */}
+                  <div className="relative flex-1 min-h-[150px] flex items-end pt-6 pb-0.5 border-b border-[var(--border)]">
+                    {/* Subtle horizontal gridlines */}
+                    <div className="absolute inset-x-0 inset-y-4 flex flex-col justify-between pointer-events-none opacity-65">
+                      <div className="w-full border-b border-dashed border-slate-200/90 dark:border-slate-700/60" />
+                      <div className="w-full border-b border-dashed border-slate-200/90 dark:border-slate-700/60" />
+                      <div className="w-full border-b border-dashed border-slate-200/90 dark:border-slate-700/60" />
+                    </div>
+
+                    <div
+                      className="relative z-10 w-full h-full grid gap-2 sm:gap-3 items-end"
+                      style={{ gridTemplateColumns: colTemplate }}
+                    >
+                      {sortedShareRegions.map((r: any) => {
+                        const pct = r.pct_acv ?? (summary.total?.acv ? Number(((r.acv / summary.total.acv) * 100).toFixed(1)) : 0)
+                        const barHeightPct = Math.max(8, Math.min(100, ((r.acv || 0) / maxShareAcv) * 100))
+                        const rColor = getRegionColor(r.region)
+                        return (
+                          <button
+                            key={r.region}
+                            type="button"
+                            data-region-col={r.region}
+                            data-acv={r.acv || 0}
+                            data-pct={pct}
+                            data-count={r.count || 0}
+                            onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
+                            className="h-full flex flex-col items-center justify-end group cursor-pointer min-w-0 px-0.5"
+                            title={`${r.region}: ${formatACV(r.acv)} (${pct}%) · ${formatCount(r.count || 0)} deals`}
+                          >
+                            <span className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums mb-1.5 whitespace-nowrap group-hover:-translate-y-0.5 transition-transform">
+                              {formatACV(r.acv)}
+                            </span>
+                            <div className="w-full flex-1 flex items-end justify-center min-h-0">
+                              <div
+                                className="w-full max-w-[54px] rounded-t-lg shadow-xs transition-all duration-300 group-hover:brightness-105 relative overflow-hidden"
+                                style={{
+                                  height: `${barHeightPct}%`,
+                                  backgroundColor: rColor,
+                                  backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.08), rgba(255,255,255,0.18))',
+                                }}
+                              >
+                                <div className="absolute top-0 inset-x-0 h-[2px] bg-white/40" />
+                              </div>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Labels aligned directly below each column: wrapped full name, share %, deal count */}
+                  <div
+                    className="w-full grid gap-2 sm:gap-3 pt-2 shrink-0 items-start"
+                    style={{ gridTemplateColumns: colTemplate }}
+                  >
+                    {sortedShareRegions.map((r: any) => {
+                      const pct = r.pct_acv ?? (summary.total?.acv ? Number(((r.acv / summary.total.acv) * 100).toFixed(1)) : 0)
+                      const rColor = getRegionColor(r.region)
+                      return (
+                        <button
+                          key={r.region}
+                          type="button"
+                          onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
+                          className="flex flex-col items-center text-center min-w-0 px-0.5 cursor-pointer group"
+                          title={`${r.region}: ${formatACV(r.acv)} (${pct}%) · ${formatCount(r.count || 0)} deals`}
+                        >
+                          <div className="flex items-start justify-center gap-1 text-xs font-bold text-[var(--text-primary)] group-hover:underline leading-snug break-words whitespace-normal">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0 mt-1"
+                              style={{ backgroundColor: rColor }}
+                            />
+                            <span>{r.region}</span>
+                          </div>
+                          <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums mt-0.5 whitespace-nowrap">
+                            {pct}%
+                          </span>
+                          <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+                            {formatCount(r.count || 0)} {r.count === 1 ? 'deal' : 'deals'}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })()}
+          </Card>
+        </CardRow>
+
+        <CardRow cols="minmax(0, 1.18fr) minmax(0, 1fr)" gap="gap-6">
+          <div className="card p-4 sm:p-5 border border-[var(--border)] shadow-xs h-full flex flex-col justify-between">
+            <div>
               <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3 shrink-0">Approval status by region</h3>
-              <div className="flex-1 min-h-0 flex flex-col">
+              <div className="flex flex-col">
               {(() => {
                 const gridDeltasAppr = {
                   yesterday: {
                     rows: regions.reduce((acc: any, r: any) => ({ ...acc, [r.region]: r.delta_yesterday }), {}),
-                    category: summary.totals?.approval,
+                    category: Object.fromEntries(
+                      Object.entries(summary.totals?.approval || {}).map(([c, v]: [string, any]) => [c, v?.delta_yesterday ?? null])
+                    ),
                     grand: summary.total?.delta_yesterday,
                     matrix: regions.reduce((acc: any, r: any) => ({
                       ...acc,
@@ -1419,7 +1651,9 @@ function RegionsContent() {
                   },
                   lastweek: {
                     rows: regions.reduce((acc: any, r: any) => ({ ...acc, [r.region]: r.delta_lastweek }), {}),
-                    category: summary.totals?.approval,
+                    category: Object.fromEntries(
+                      Object.entries(summary.totals?.approval || {}).map(([c, v]: [string, any]) => [c, v?.delta_lastweek ?? null])
+                    ),
                     grand: summary.total?.delta_lastweek,
                     matrix: regions.reduce((acc: any, r: any) => ({
                       ...acc,
@@ -1451,142 +1685,41 @@ function RegionsContent() {
                       else if (!rowLabel) handleDrill(`All Regions - ${col}`, { status: col })
                       else handleDrill(`${rowLabel} - ${col}`, { region: rowLabel, status: col })
                     }}
+                    onDeltaClick={(rowLabel, col, kind, t) => handleDrill(
+                      t.startsWith('Changed deals') ? t : `Changed deals - ${rowLabel || 'All Regions'}${col ? ` · ${col}` : ''} vs ${kind === 'delta_lastweek' ? 'last week' : 'yesterday'}`,
+                      {
+                        ...(rowLabel ? { region: rowLabel } : {}),
+                        ...(col ? { status: col } : {}),
+                        kind,
+                        compare: kind === 'delta_lastweek' ? 'last_week' : 'yesterday',
+                      }
+                    )}
                     compareDate={compare === 'yesterday' ? summary.yesterday_date : summary.lastweek_date}
                     yesterdayDate={summary.yesterday_date}
                     lastweekDate={summary.lastweek_date}
                     hideCardWrapper={true}
-                    fillHeight={true}
+                    fillHeight={false}
                   />
                 )
               })()}
               </div>
-              <NotSubmittedNote
-                variant="banner"
-                websiteCount={summary.totals?.approval?.['Not submitted']?.count ?? 0}
-                websiteAcv={summary.totals?.approval?.['Not submitted']?.acv ?? 0}
-                className="mt-3 shrink-0"
-              />
             </div>
+            <NotSubmittedNote
+              variant="banner"
+              websiteCount={summary.totals?.approval?.['Not submitted']?.count ?? 0}
+              websiteAcv={summary.totals?.approval?.['Not submitted']?.acv ?? 0}
+              className="mt-3 shrink-0"
+            />
           </div>
 
-          {/* Right column: equal height & bottom edge with left column; content spread cleanly */}
-          <div className="flex flex-col gap-6 h-full min-w-0">
-            <Card id="regions-acv-share-chart" className="p-5 border border-[var(--border)] border-l-4 border-l-[#00A3AD] shadow-[var(--card-shadow)] flex-1 flex flex-col justify-between">
-              <div className="pb-2.5 border-b border-[var(--border-subtle)] shrink-0">
-                <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
-                  Regional ACV share
-                </h3>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  ACV contribution and deal volume by territory
-                </p>
-              </div>
-              {(() => {
-                const sortedShareRegions = [...(summary.regions || [])].sort(
-                  (a: any, b: any) => (b.acv || 0) - (a.acv || 0)
-                )
-                const maxShareAcv = Math.max(...sortedShareRegions.map((r: any) => r.acv || 0), 1)
-                const colCount = Math.max(1, sortedShareRegions.length)
-                const colTemplate = `repeat(${colCount}, minmax(0, 1fr))`
-
-                return (
-                  <div className="flex-1 flex flex-col justify-between pt-3 min-h-[270px]">
-                    {/* Plot area: equal-width columns filling full width & height */}
-                    <div className="relative flex-1 min-h-[175px] flex items-end pt-7 pb-0.5 border-b border-[var(--border)]">
-                      {/* Subtle horizontal gridlines */}
-                      <div className="absolute inset-x-0 inset-y-4 flex flex-col justify-between pointer-events-none opacity-65">
-                        <div className="w-full border-b border-dashed border-slate-200/90 dark:border-slate-700/60" />
-                        <div className="w-full border-b border-dashed border-slate-200/90 dark:border-slate-700/60" />
-                        <div className="w-full border-b border-dashed border-slate-200/90 dark:border-slate-700/60" />
-                      </div>
-
-                      <div
-                        className="relative z-10 w-full h-full grid gap-2 sm:gap-3 items-end"
-                        style={{ gridTemplateColumns: colTemplate }}
-                      >
-                        {sortedShareRegions.map((r: any) => {
-                          const pct = r.pct_acv ?? (summary.total?.acv ? Number(((r.acv / summary.total.acv) * 100).toFixed(1)) : 0)
-                          const barHeightPct = Math.max(8, Math.min(100, ((r.acv || 0) / maxShareAcv) * 100))
-                          const rColor = getRegionColor(r.region)
-                          return (
-                            <button
-                              key={r.region}
-                              type="button"
-                              data-region-col={r.region}
-                              data-acv={r.acv || 0}
-                              data-pct={pct}
-                              data-count={r.count || 0}
-                              onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
-                              className="h-full flex flex-col items-center justify-end group cursor-pointer min-w-0 px-0.5"
-                              title={`${r.region}: ${formatACV(r.acv)} (${pct}%) · ${formatCount(r.count || 0)} deals`}
-                            >
-                              <span className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums mb-1.5 whitespace-nowrap group-hover:-translate-y-0.5 transition-transform">
-                                {formatACV(r.acv)}
-                              </span>
-                              <div className="w-full flex-1 flex items-end justify-center min-h-0">
-                                <div
-                                  className="w-full max-w-[54px] rounded-t-lg shadow-xs transition-all duration-300 group-hover:brightness-105 relative overflow-hidden"
-                                  style={{
-                                    height: `${barHeightPct}%`,
-                                    backgroundColor: rColor,
-                                    backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.08), rgba(255,255,255,0.18))',
-                                  }}
-                                >
-                                  <div className="absolute top-0 inset-x-0 h-[2px] bg-white/40" />
-                                </div>
-                              </div>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Labels aligned directly below each column: wrapped full name, share %, deal count */}
-                    <div
-                      className="w-full grid gap-2 sm:gap-3 pt-2.5 shrink-0 items-start"
-                      style={{ gridTemplateColumns: colTemplate }}
-                    >
-                      {sortedShareRegions.map((r: any) => {
-                        const pct = r.pct_acv ?? (summary.total?.acv ? Number(((r.acv / summary.total.acv) * 100).toFixed(1)) : 0)
-                        const rColor = getRegionColor(r.region)
-                        return (
-                          <button
-                            key={r.region}
-                            type="button"
-                            onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
-                            className="flex flex-col items-center text-center min-w-0 px-0.5 cursor-pointer group"
-                            title={`${r.region}: ${formatACV(r.acv)} (${pct}%) · ${formatCount(r.count || 0)} deals`}
-                          >
-                            <div className="flex items-start justify-center gap-1 text-xs font-bold text-[var(--text-primary)] group-hover:underline leading-snug break-words whitespace-normal">
-                              <span
-                                className="w-2 h-2 rounded-full shrink-0 mt-1"
-                                style={{ backgroundColor: rColor }}
-                              />
-                              <span>{r.region}</span>
-                            </div>
-                            <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums mt-0.5 whitespace-nowrap">
-                              {pct}%
-                            </span>
-                            <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums whitespace-nowrap">
-                              {formatCount(r.count || 0)} {r.count === 1 ? 'deal' : 'deals'}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-              })()}
-            </Card>
-
-            <div className="flex-1 min-h-0 flex flex-col">
-              <InsightCard
-                title="Regional signals"
-                subtitle="Key movements and territory signals"
-                insights={getRegionsMatrixInsights(summary, summary, (title, p) => handleDrill(title, p))}
-                className="h-full"
-                spread={true}
-              />
-            </div>
+          <div className="h-full min-w-0 flex flex-col">
+            <InsightCard
+              title="Regional signals"
+              subtitle="Key movements and territory signals"
+              insights={getRegionsMatrixInsights(summary, summary, (title, p) => handleDrill(title, p))}
+              className="h-full"
+              spread={true}
+            />
           </div>
         </CardRow>
       </div>
@@ -1596,7 +1729,7 @@ function RegionsContent() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
-              <Globe2 className="w-5 h-5 text-blue-500" />
+              {/* Decorative icon commented out: <Globe2 className="w-5 h-5 text-blue-500" /> */}
               Regional Comparison Matrix
             </h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
@@ -1729,7 +1862,7 @@ function RegionsContent() {
                       )}
                     >
                       {/* Region */}
-                      <td className="py-3.5 px-3 text-left border-r border-gray-200 dark:border-gray-700">
+                      <td className="py-2.5 px-3 text-left border-r border-gray-200 dark:border-gray-700">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <button
                             onClick={() => setSelectedRegion(r.region)}
@@ -1752,7 +1885,7 @@ function RegionsContent() {
                       {/* ACV ($M with total share in brackets) */}
                       <td
                         onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
-                        className="py-3.5 px-3 text-center font-bold text-gray-900 dark:text-white cursor-pointer hover:text-blue-600 hover:underline tabular-nums whitespace-nowrap"
+                        className="py-2.5 px-3 text-center font-bold text-gray-900 dark:text-white cursor-pointer hover:text-blue-600 hover:underline tabular-nums whitespace-nowrap"
                       >
                         {formatACV(r.acv)} <span className="text-xs font-medium text-gray-500 dark:text-gray-400">({r.pct_acv}%)</span>
                       </td>
@@ -1760,7 +1893,7 @@ function RegionsContent() {
                       {/* Deals */}
                       <td
                         onClick={() => handleDrill(`${r.region} Deals`, { region: r.region })}
-                        className="py-3.5 px-3 text-center font-medium text-gray-700 dark:text-gray-300 cursor-pointer hover:text-blue-600 hover:underline tabular-nums"
+                        className="py-2.5 px-3 text-center font-medium text-gray-700 dark:text-gray-300 cursor-pointer hover:text-blue-600 hover:underline tabular-nums"
                       >
                         {formatCount(r.count)}
                       </td>
@@ -1768,7 +1901,7 @@ function RegionsContent() {
                       {/* Approved (count) */}
                       <td
                         onClick={() => handleDrill(`${r.region} Approved Deals`, { region: r.region, status: 'Approved' })}
-                        className="py-3.5 px-3 text-center font-semibold text-emerald-600 dark:text-emerald-400 cursor-pointer hover:underline tabular-nums"
+                        className="py-2.5 px-3 text-center font-semibold text-emerald-600 dark:text-emerald-400 cursor-pointer hover:underline tabular-nums"
                       >
                         {formatCount(approvedCnt)}
                       </td>
@@ -1776,7 +1909,7 @@ function RegionsContent() {
                       {/* Pending Approval (count) */}
                       <td
                         onClick={() => handleDrill(`${r.region} Pending Approval Deals`, { region: r.region, status: 'Pending Approval' })}
-                        className="py-3.5 px-3 text-center font-semibold text-amber-600 dark:text-amber-400 cursor-pointer hover:underline tabular-nums"
+                        className="py-2.5 px-3 text-center font-semibold text-amber-600 dark:text-amber-400 cursor-pointer hover:underline tabular-nums"
                       >
                         {formatCount(pendingApprCnt)}
                       </td>
@@ -1784,7 +1917,7 @@ function RegionsContent() {
                       {/* Pending Proposal ($ value) */}
                       <td
                         onClick={() => handleDrill(`${r.region} Pending Proposal Deals`, { region: r.region, status: 'Not submitted' })}
-                        className="py-3.5 px-3 text-center font-semibold text-slate-700 dark:text-slate-300 cursor-pointer hover:underline tabular-nums"
+                        className="py-2.5 px-3 text-center font-semibold text-slate-700 dark:text-slate-300 cursor-pointer hover:underline tabular-nums"
                       >
                         {formatACV(pendingPropAcv)}
                       </td>
@@ -1792,7 +1925,7 @@ function RegionsContent() {
                       {/* Pending Proposal (count) */}
                       <td
                         onClick={() => handleDrill(`${r.region} Pending Proposal Deals`, { region: r.region, status: 'Not submitted' })}
-                        className="py-3.5 px-3 text-center font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:underline tabular-nums"
+                        className="py-2.5 px-3 text-center font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:underline tabular-nums"
                       >
                         {formatCount(pendingPropCnt)}
                       </td>
@@ -1801,7 +1934,7 @@ function RegionsContent() {
                       <td
                         onClick={() => handleDrill(`${r.region} Delayed Renewals`, { region: r.region, kind: 'delayed' })}
                         className={cn(
-                          "py-3.5 px-3 text-center font-medium cursor-pointer hover:underline tabular-nums whitespace-nowrap",
+                          "py-2.5 px-3 text-center font-medium cursor-pointer hover:underline tabular-nums whitespace-nowrap",
                           (r.delayed_count || 0) > 0 ? "text-amber-600 dark:text-amber-400" : "text-gray-400"
                         )}
                       >
@@ -1812,7 +1945,7 @@ function RegionsContent() {
                       <td
                         onClick={() => handleDrill(`${r.region} Slippage to 2027 Deals`, { region: r.region, kind: 'slippage' })}
                         className={cn(
-                          "py-3.5 px-3 text-center font-medium cursor-pointer hover:underline tabular-nums whitespace-nowrap",
+                          "py-2.5 px-3 text-center font-medium cursor-pointer hover:underline tabular-nums whitespace-nowrap",
                           (r.slippage_count || 0) > 0 ? "text-purple-600 dark:text-purple-400" : "text-gray-400"
                         )}
                       >
@@ -1902,6 +2035,7 @@ function RegionsContent() {
 
       {modalOpen && (
         <DealListModal
+          key={`${modalTitle}:${JSON.stringify({ ...modalFilters, deals: undefined })}`}
           title={modalTitle}
           isLoading={!modalFilters.deals && isDealsLoading}
           deals={(modalFilters.deals || dealsData?.deals || []).map((d: any) => ({
@@ -1909,6 +2043,7 @@ function RegionsContent() {
             owner: d.opportunity_owner || d.owner,
             stage: d.stage_number || d.stage,
           }))}
+          deltaGroups={modalFilters.deals ? undefined : dealsData?.delta_groups}
           onSelectOpp={setSelectedOppId}
           onClose={() => setModalOpen(false)}
         />

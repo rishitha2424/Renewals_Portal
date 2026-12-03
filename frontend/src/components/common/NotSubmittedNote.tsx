@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Pencil, X, Save, History } from 'lucide-react'
+import { AlertTriangle, Pencil, X, Save, History, Info } from 'lucide-react'
 import {
   getNotSubmittedNotice,
   updateNotSubmittedNotice,
@@ -9,6 +9,7 @@ import {
   NotSubmittedNotice,
 } from '@/api/client'
 import { useAppStore } from '@/store/appStore'
+import { useAuthStore } from '@/store/authStore'
 import { formatACV, formatDate } from '@/utils/format'
 import showToast from '@/components/ui/Toast'
 
@@ -302,12 +303,18 @@ export default function NotSubmittedNote({
   className = '',
 }: NotSubmittedNoteProps) {
   const { isAdmin } = useAppStore()
+  const { currentUser } = useAuthStore()
   const { data: notice } = useNotSubmittedNotice()
   const [modalOpen, setModalOpen] = useState(false)
+
+  // Portfolio-wide Not Submitted notice must never be shown to KAM users
+  if (currentUser?.role === 'kam') return null
 
   const isEnabled = Boolean(notice?.enabled && notice?.active_text)
 
   if (!isEnabled) {
+    /* Commented out "Add Not Submitted Note" link row so disabled/empty note reserves zero space;
+       admins can add or edit the notice from Settings or the title-line pencil icon (NotSubmittedNoteEditIcon).
     if (!isAdmin || !showAdminWhenDisabled) return null
     return (
       <>
@@ -326,6 +333,9 @@ export default function NotSubmittedNote({
         <NotSubmittedNoticeModal open={modalOpen} onClose={() => setModalOpen(false)} websiteCount={websiteCount} websiteAcv={websiteAcv} />
       </>
     )
+    */
+    void showAdminWhenDisabled
+    return null
   }
 
   const resolvedWebsiteCount = websiteCount ?? notice?.website_count
@@ -372,10 +382,29 @@ export default function NotSubmittedNote({
   if (variant === 'tile') {
     return (
       <>
+        {/* Previous SFDC Pending Note heading + icon layout commented out:
         <div
-          className={`px-2 py-1 rounded-md bg-amber-500/12 border border-amber-500/35 text-amber-900 dark:text-amber-200 text-[11px] font-semibold flex items-start justify-between gap-1.5 leading-snug ${className}`}
+          className={`w-full px-2.5 py-2 rounded-md bg-amber-500/12 border border-amber-500/35 text-amber-900 dark:text-amber-200 text-xs font-medium flex flex-col gap-1 ${className}`}
         >
-          <span>{text}</span>
+          <div className="flex items-center justify-between gap-2 w-full">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+              <Info className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>SFDC Pending Note</span>
+            </span>
+            {editButton}
+          </div>
+          <div className="w-full max-h-[3.75rem] overflow-y-auto pr-1 text-xs leading-snug whitespace-normal break-words">
+            {text}
+          </div>
+        </div> */}
+        <div
+          className={`w-full px-2 py-1 rounded-md bg-amber-500/12 border border-amber-500/35 text-amber-900 dark:text-amber-200 text-xs font-medium flex items-start justify-between gap-2 leading-snug ${className}`}
+        >
+          {/* Clamped max-h-[3.75rem] overflow-y-auto removed so full SFDC note text renders without scrollbar:
+          <div className="min-w-0 flex-1 max-h-[3.75rem] overflow-y-auto whitespace-normal break-words"> */}
+          <div className="min-w-0 flex-1 whitespace-normal break-words">
+            {text}
+          </div>
           {editButton}
         </div>
         <NotSubmittedNoticeModal open={modalOpen} onClose={() => setModalOpen(false)} websiteCount={websiteCount} websiteAcv={websiteAcv} />
@@ -389,16 +418,75 @@ export default function NotSubmittedNote({
 
   return (
     <>
+      {/* Previous SFDC Pending Note heading + icon layout commented out:
       <div
-        className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold ${bannerColors} ${className}`}
+        className={`w-full px-3 py-2 rounded-md border text-xs font-medium flex flex-col gap-1 ${bannerColors} ${className}`}
       >
-        <div className="flex items-center gap-1.5 min-w-0">
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="leading-snug">{text}</span>
+        <div className="flex items-center justify-between gap-2 w-full">
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+            <Info className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>SFDC Pending Note</span>
+          </span>
+          {editButton}
+        </div>
+        <div className="w-full max-h-[3.75rem] overflow-y-auto pr-1 text-xs leading-snug whitespace-normal break-words">
+          {text}
+        </div>
+      </div> */}
+      <div
+        className={`w-full px-2.5 py-1.5 rounded-md border text-xs font-medium flex items-start justify-between gap-2 leading-snug ${bannerColors} ${className}`}
+      >
+        {/* Clamped max-h-[3.75rem] overflow-y-auto removed so full SFDC note text renders without scrollbar:
+        <div className="min-w-0 flex-1 max-h-[3.75rem] overflow-y-auto whitespace-normal break-words"> */}
+        <div className="min-w-0 flex-1 whitespace-normal break-words">
+          {text}
         </div>
         {editButton}
       </div>
-      <NotSubmittedNoticeModal open={modalOpen} onClose={() => setModalOpen(false)} />
+      <NotSubmittedNoticeModal open={modalOpen} onClose={() => setModalOpen(false)} websiteCount={websiteCount} websiteAcv={websiteAcv} />
+    </>
+  )
+}
+
+interface NotSubmittedNoteEditIconProps {
+  websiteCount?: number
+  websiteAcv?: number
+  className?: string
+}
+
+export function NotSubmittedNoteEditIcon({
+  websiteCount,
+  websiteAcv,
+  className = '',
+}: NotSubmittedNoteEditIconProps) {
+  const { isAdmin } = useAppStore()
+  const { currentUser } = useAuthStore()
+  const [modalOpen, setModalOpen] = useState(false)
+
+  // Admin-only control; hidden for KAM and read-only users
+  if (!isAdmin || currentUser?.role === 'kam') return null
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          setModalOpen(true)
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+        className={`inline-flex items-center justify-center p-0.5 rounded text-amber-700 dark:text-amber-400 hover:bg-amber-500/15 transition-colors cursor-pointer no-print shrink-0 ${className}`}
+        title="Add or edit daily Not Submitted SFDC pending notice (Admin only)"
+        aria-label="Edit Not Submitted SFDC notice"
+      >
+        <Pencil className="w-3.5 h-3.5" />
+      </button>
+      <NotSubmittedNoticeModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        websiteCount={websiteCount}
+        websiteAcv={websiteAcv}
+      />
     </>
   )
 }

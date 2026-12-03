@@ -92,6 +92,7 @@ def _opps_to_df(opps: list[Opportunity]) -> pd.DataFrame:
             "account_name":      o.account_name or "",
             "revised_sub_region": o.revised_sub_region or "",
             "canonical_region":   _norm_region(o.revised_sub_region),
+            "country_territory":  (getattr(o, "country_territory", None) or extra.get("Country/Territory") or extra.get("Country / Territory") or extra.get("Country") or "").strip(),
             "business_unit_primary": o.business_unit_primary or "",
             "forecast_category":  _norm_fc(o.forecast_category),
             "forecast_acv_amount": float(o.forecast_acv_amount or 0),
@@ -158,6 +159,78 @@ class V2OverviewService:
     def _q4_opps(self, snap: UploadSnapshot, exclude_deleted: bool = False, target_date = None) -> list[Opportunity]:
         opps, _ = self._scoped_opps(snap, exclude_deleted=exclude_deleted, target_date=target_date)
         return opps
+
+    def get_kam_region_footprint(
+        self,
+        ctx: UserContext,
+        snap: Optional[UploadSnapshot] = None,
+        df: Optional[pd.DataFrame] = None,
+        as_of: Optional[str] = None,
+    ) -> dict:
+        """Compute canonical region and country counts/ACV across a KAM's deals."""
+        from backend.services.scopes import FilterSpec
+
+        eff_snap = snap or self._active_snap(as_of)
+        if eff_snap is None or not ctx or not getattr(ctx, "is_kam", False):
+            return {
+                "portfolio_region_count": 0,
+                "portfolio_regions": [],
+                "period_region_count": 0,
+                "regions": [],
+                "countries": [],
+            }
+
+        port_opps, _ = self._scoped_opps(
+            eff_snap,
+            filter_spec=FilterSpec(
+                period="all_periods",
+                include_deleted_lost=True,
+                as_of=as_of,
+                user_context=ctx,
+            ),
+        )
+        port_df = _opps_to_df(port_opps)
+        raw_port_regions = set()
+        if not port_df.empty and "canonical_region" in port_df.columns:
+            raw_port_regions = {str(r).strip() for r in port_df["canonical_region"].dropna().unique() if str(r).strip()}
+        ordered_port = [r for r in CANONICAL_REGIONS if r in raw_port_regions]
+        extra_port = sorted([r for r in raw_port_regions if r not in ordered_port])
+        portfolio_regions = ordered_port + extra_port
+
+        region_rows = []
+        country_rows = []
+        if df is not None and not df.empty and "canonical_region" in df.columns:
+            found_period = {str(r).strip() for r in df["canonical_region"].dropna().unique() if str(r).strip()}
+            ordered_per = [r for r in CANONICAL_REGIONS if r in found_period] + sorted([r for r in found_period if r not in CANONICAL_REGIONS])
+            for r in ordered_per:
+                sub = df[df["canonical_region"] == r]
+                region_rows.append({
+                    "region": r,
+                    "count": int(len(sub)),
+                    "acv": round(_sum(sub, "forecast_acv_amount"), 2),
+                })
+            region_rows.sort(key=lambda x: (-x["acv"], -x["count"], x["region"]))
+
+            c_col = "country_territory" if "country_territory" in df.columns else None
+            if c_col:
+                grouped: dict[tuple[str, str], dict] = {}
+                for _, row in df.iterrows():
+                    reg_name = str(row.get("canonical_region") or "Other / Unmapped").strip()
+                    ctry_raw = str(row.get(c_col) or "").strip()
+                    ctry = ctry_raw if ctry_raw and ctry_raw.lower() not in ("nan", "none") else "Unspecified"
+                    key = (reg_name, ctry)
+                    entry = grouped.setdefault(key, {"region": reg_name, "country": ctry, "count": 0, "acv": 0.0})
+                    entry["count"] += 1
+                    entry["acv"] = round(entry["acv"] + float(row.get("forecast_acv_amount") or 0.0), 2)
+                country_rows = sorted(grouped.values(), key=lambda x: (-x["acv"], -x["count"], x["country"]))
+
+        return {
+            "portfolio_region_count": len(portfolio_regions),
+            "portfolio_regions": portfolio_regions,
+            "period_region_count": len(region_rows),
+            "regions": region_rows,
+            "countries": country_rows,
+        }
 
 
     def _yesterday_snap(self, snap: UploadSnapshot) -> UploadSnapshot | None:
@@ -451,10 +524,14 @@ class V2OverviewService:
         # Append slippage as the third negative row
         negative.append(slippage)
 
+        from backend.services.diff_helper import compute_acv_changes_summary
+        acv_changes = compute_acv_changes_summary(today_df, prev_df)
+
         return {
             "positive": positive,
             "negative": negative,
             "approval": approval_moves,
+            "acv_changes": acv_changes,
             "slippage_to_2027": slippage,
             "slipped_later_quarter": later_q,
             "slipped_earlier": earlier_q,
@@ -462,12 +539,24 @@ class V2OverviewService:
 
     # ── Custom Overview Tiles: Proposal Pending & Jan 1st Renewals ────────────
 
+    @staticmethod
+    def _target_owners(filter_spec: Optional[ScopeService.FilterSpec], ctx: Optional[UserContext] = None) -> Optional[set[str]]:
+        if filter_spec and filter_spec.allowed_owners is not None:
+            return {str(x).strip() for x in filter_spec.allowed_owners if str(x).strip()}
+        uc = getattr(filter_spec, "user_context", None) if filter_spec else None
+        if uc is None:
+            uc = ctx
+        if uc and getattr(uc, "is_kam", False):
+            return {str(x).strip() for x in (getattr(uc, "all_owner_names", []) or []) if str(x).strip()}
+        return None
+
     def _compute_overview_custom_tiles(
         self,
         snap: UploadSnapshot,
         as_of_date: date,
         period_val: str,
         effective_types: list[str] | None,
+        target_owners: Optional[set[str]] = None,
     ) -> tuple[dict, dict]:
         import re
         from backend.utils.excel_parser import parse_excel_date
@@ -510,6 +599,8 @@ class V2OverviewService:
         opps, _ = analytics_cache.get_snapshot_lite_data(self.db, snap.id)
         if SettingsService.get_exclude_reconciliation_entry(self.db):
             opps = [o for o in opps if not bool(o.is_reconciliation_entry)]
+        if target_owners is not None:
+            opps = [o for o in opps if (o.opportunity_owner or "").strip() in target_owners]
         prop_pending_opps = []
         jan1_opps = []
 
@@ -563,69 +654,14 @@ class V2OverviewService:
         label: str,
         filters_applied: list,
     ) -> dict:
-        t_map = {str(o.opportunity_id_18 or o.id): o for o in curr_opps}
-        c_map = {str(o.opportunity_id_18 or o.id): o for o in comp_opps}
-
-        added = []
-        for oid, o in t_map.items():
-            if oid not in c_map:
-                d = self._opp_to_deal_dict(o)
-                d["delta_group"] = f"Added to {label}"
-                d["delta_acv_change"] = float(o.forecast_acv_amount or 0.0)
-                added.append(d)
-
-        left = []
-        for oid, o in c_map.items():
-            if oid not in t_map:
-                d = self._opp_to_deal_dict(o)
-                d["delta_group"] = f"Left {label}"
-                d["delta_acv_change"] = -float(o.forecast_acv_amount or 0.0)
-                left.append(d)
-
-        changed = []
-        for oid, o in t_map.items():
-            if oid in c_map:
-                diff = round(float(o.forecast_acv_amount or 0.0) - float(c_map[oid].forecast_acv_amount or 0.0), 2)
-                if abs(diff) > 0.001:
-                    d = self._opp_to_deal_dict(o)
-                    d["delta_group"] = "Amount changed"
-                    d["delta_acv_change"] = diff
-                    changed.append(d)
-
-        all_deals = added + left + changed
-        all_deals.sort(key=lambda x: abs(x.get("delta_acv_change", 0.0)), reverse=True)
-        net_count = len(added) - len(left)
-        net_acv = round(sum(float(d.get("delta_acv_change") or 0.0) for d in all_deals), 2)
-        delta_groups = {
-            "added": {
-                "name": f"Added ({len(added)})",
-                "count": len(added),
-                "acv": round(sum(float(d.get("forecast_acv_amount") or 0.0) for d in added), 2),
-                "deals": added,
-            },
-            "left": {
-                "name": f"Left ({len(left)})",
-                "count": len(left),
-                "acv": round(sum(float(d.get("forecast_acv_amount") or 0.0) for d in left), 2),
-                "deals": left,
-            },
-            "amount_changed": {
-                "name": f"Amount changed ({len(changed)})",
-                "count": len(changed),
-                "acv": round(sum(float(d.get("delta_acv_change") or 0.0) for d in changed), 2),
-                "deals": changed,
-            },
-            "net": {
-                "count": net_count,
-                "acv": net_acv,
-            },
-        }
+        from backend.services.diff_helper import build_delta_diff
+        diff_res = build_delta_diff(curr_opps, comp_opps, slice_label=label)
         return {
-            "count": len(all_deals),
-            "acv": round(sum(float(d.get("forecast_acv_amount") or 0.0) for d in all_deals), 2),
+            "count": diff_res["count"],
+            "acv": diff_res["acv"],
             "filters_applied": filters_applied,
-            "delta_groups": delta_groups,
-            "deals": all_deals,
+            "delta_groups": diff_res["delta_groups"],
+            "deals": diff_res["deals"],
         }
 
     # ── public API ────────────────────────────────────────────────────────────
@@ -899,9 +935,12 @@ class V2OverviewService:
         # 1. Past close date deals (overdue renewals across snapshot)
         all_snap_rows, _ = analytics_cache.get_snapshot_lite_data(self.db, snap.id)
         exclude_recon_flag = ScopeService._is_exclude_reconciliation_enabled(self.db)
+        target_owners = self._target_owners(fs, ctx)
         all_opps_q = [
             o for o in all_snap_rows
-            if o.sales_type == "Renewals" and (not exclude_recon_flag or not bool(o.is_reconciliation_entry))
+            if o.sales_type == "Renewals"
+            and (not exclude_recon_flag or not bool(o.is_reconciliation_entry))
+            and (target_owners is None or (o.opportunity_owner or "").strip() in target_owners)
         ]
         all_df = _opps_to_df(all_opps_q)
         overdue_df = pd.DataFrame()
@@ -1078,15 +1117,15 @@ class V2OverviewService:
 
         # ── Custom Overview Tiles: Proposal Pending & Jan 1st Renewals ─────
         eff_types = res.effective_types
-        curr_pp, curr_j1 = self._compute_overview_custom_tiles(snap, eff_as_of_date, target_fp, eff_types)
+        curr_pp, curr_j1 = self._compute_overview_custom_tiles(snap, eff_as_of_date, target_fp, eff_types, target_owners=target_owners)
 
         yest_pp, yest_j1 = (None, None)
         if yest_snap:
-            yest_pp, yest_j1 = self._compute_overview_custom_tiles(yest_snap, eff_as_of_date, target_fp, eff_types)
+            yest_pp, yest_j1 = self._compute_overview_custom_tiles(yest_snap, eff_as_of_date, target_fp, eff_types, target_owners=target_owners)
 
         lw_pp, lw_j1 = (None, None)
         if lw_snap:
-            lw_pp, lw_j1 = self._compute_overview_custom_tiles(lw_snap, eff_as_of_date, target_fp, eff_types)
+            lw_pp, lw_j1 = self._compute_overview_custom_tiles(lw_snap, eff_as_of_date, target_fp, eff_types, target_owners=target_owners)
 
         top_pp = curr_pp["deals"][0] if curr_pp.get("deals") else None
         proposal_pending = {
@@ -1192,7 +1231,7 @@ class V2OverviewService:
             "jan1_renewals": jan1_renewals,
             "rules": del_sum.get("rules"),
             "proposal_confirmation_totals": prop_totals,
-            "source_checks": {
+            "source_checks": None if (ctx and ctx.is_kam) else {
                 "total": len(snap.checks),
                 "passed": sum(1 for c in snap.checks if c.status == "pass"),
                 "failed": sum(1 for c in snap.checks if c.status == "fail"),
@@ -1200,6 +1239,8 @@ class V2OverviewService:
                 "failed_items": [c.metric_name for c in snap.checks if c.status == "fail"],
             },
         }
+        if ctx and ctx.is_kam:
+            result_summary["kam_region_footprint"] = self.get_kam_region_footprint(ctx, snap=snap, df=df, as_of=fs.as_of)
         analytics_cache.set_response(self.db, "v2_overview_summary", ov_cache_key, result_summary)
         return result_summary
 
@@ -1265,11 +1306,13 @@ class V2OverviewService:
         # Get ALL renewals opps for today to see where prev_df deals went
         snap_rows, _ = analytics_cache.get_snapshot_lite_data(self.db, snap.id)
         exclude_recon = ScopeService._is_exclude_reconciliation_enabled(self.db)
+        target_owners = self._target_owners(fs, ctx)
         today_all_opps = [
             o for o in snap_rows
             if o.sales_type == "Renewals"
             and (not exclude_recon or not bool(o.is_reconciliation_entry))
             and (fs.include_deleted_lost or not bool(o.is_deleted_or_lost))
+            and (target_owners is None or (o.opportunity_owner or "").strip() in target_owners)
         ]
         today_all_df = _opps_to_df(today_all_opps)
 
@@ -1322,7 +1365,10 @@ class V2OverviewService:
             if not d.empty and "canonical_region" in d.columns:
                 found_regions.update(d["canonical_region"].unique())
 
-        known_regions = list(CANONICAL_REGIONS)
+        if ctx and ctx.is_kam:
+            known_regions = [r for r in CANONICAL_REGIONS if r in found_regions]
+        else:
+            known_regions = list(CANONICAL_REGIONS)
         other_regions = sorted([r for r in found_regions if r not in known_regions and r not in ("Other", "Other / Unmapped")])
         regions = known_regions + other_regions
         if "Other / Unmapped" in found_regions or "Other" in found_regions:
@@ -1425,6 +1471,7 @@ class V2OverviewService:
         ctx: UserContext,
         category: str | None = None,
         region: str | None = None,
+        country: str | list[str] | None = None,
         approval_status: str | None = None,
         kind: str | None = None,
         compare: str | None = None,
@@ -1504,7 +1551,7 @@ class V2OverviewService:
         # ── Kind: slipped ─────────────────────────────────────────────────────
         if kind == "slipped":
             comp = compare if compare in ("yesterday", "last_week") else "yesterday"
-            moves = self.get_movements(ctx, compare=comp, exclude_deleted=exclude_deleted)
+            moves = self.get_movements(ctx, compare=comp, exclude_deleted=exclude_deleted, filter_spec=fs)
             slip = moves.get("slippage_to_2027") or {"count": 0, "acv": 0.0, "deals": []}
             raw_deals = slip.get("deals", [])
             # Map deal fields consistently
@@ -1537,10 +1584,16 @@ class V2OverviewService:
 
         # ── Kind: overdue deals across snapshot (must not be blocked by scoped quarter) ──
         if kind == "overdue":
+            target_owners = self._target_owners(fs, ctx)
             all_opps_q_stmt = self.db.query(Opportunity).filter(
                 Opportunity.snapshot_id == snap.id,
                 Opportunity.sales_type == "Renewals",
             )
+            if target_owners is not None:
+                if len(target_owners) == 0:
+                    all_opps_q_stmt = all_opps_q_stmt.filter(Opportunity.id == "no_access_kam_unassigned")
+                else:
+                    all_opps_q_stmt = all_opps_q_stmt.filter(Opportunity.opportunity_owner.in_(list(target_owners)))
             if ScopeService._is_exclude_reconciliation_enabled(self.db):
                 all_opps_q_stmt = all_opps_q_stmt.filter(func.coalesce(Opportunity.is_reconciliation_entry, False) == False)
             all_opps_q = all_opps_q_stmt.all()
@@ -1602,139 +1655,42 @@ class V2OverviewService:
 
         opps, res = self._scoped_opps(snap, filter_spec=fs)
         df = _opps_to_df(opps)
-        if df.empty:
-            return {"count": 0, "acv": 0.0, "filters_applied": res.filters_applied, "deals": []}
 
         if kind in ("delta_yesterday", "delta_lastweek"):
+            from backend.services.diff_helper import build_delta_diff
             prev_snap = self._yesterday_snap(snap) if kind == "delta_yesterday" else self._lastweek_snap(snap)
             if prev_snap:
                 prev_opps, _ = self._scoped_opps(prev_snap, filter_spec=fs, exclude_deleted=exclude_deleted, target_date=snap.snapshot_date)
                 prev_df = _opps_to_df(prev_opps)
 
-                t_map = {str(r["opportunity_id_18"]): r for _, r in df.iterrows()}
-                p_map = {str(r["opportunity_id_18"]): r for _, r in prev_df.iterrows()} if not prev_df.empty else {}
+                # Load unscoped-by-category/region/status snapshots to classify moved deals accurately
+                full_fs = fs.model_copy()
+                full_fs.forecast_categories = []
+                full_fs.regions = []
+                full_fs.approval_statuses = []
+                full_curr_opps, _ = self._scoped_opps(snap, filter_spec=full_fs, exclude_deleted=exclude_deleted, target_date=snap.snapshot_date)
+                full_prev_opps, _ = self._scoped_opps(prev_snap, filter_spec=full_fs, exclude_deleted=exclude_deleted, target_date=snap.snapshot_date)
+                full_curr_df = _opps_to_df(full_curr_opps)
+                full_prev_df = _opps_to_df(full_prev_opps)
 
-                added_deals = []
-                for oid, tr in t_map.items():
-                    if oid not in p_map:
-                        ow_val = str(tr.get("opportunity_owner") or tr.get("owner") or "").strip()
-                        st_val = str(tr.get("stage_number") or tr.get("stage") or "").strip()
-                        deal = {
-                            "id": str(tr["opportunity_id_18"]),
-                            "opportunity_id_18": str(tr["opportunity_id_18"]),
-                            "opportunity_name": str(tr["opportunity_name"]),
-                            "account_name": str(tr["account_name"]),
-                            "forecast_category": str(tr["forecast_category"]),
-                            "forecast_acv_amount": float(tr["forecast_acv_amount"] or 0),
-                            "approval_status": str(tr["approval_status"]),
-                            "sub_region": str(tr["canonical_region"]),
-                            "business_unit_primary": str(tr["business_unit_primary"]),
-                            "close_date": tr["close_date"].isoformat() if hasattr(tr["close_date"], "isoformat") else str(tr["close_date"]) if tr["close_date"] else None,
-                            "delta_group": f"Added to {res.data_slice}",
-                            "delta_acv_change": float(tr["forecast_acv_amount"] or 0),
-                            "owner": ow_val,
-                            "opportunity_owner": ow_val,
-                            "stage": st_val,
-                            "stage_number": st_val,
-                        }
-                        added_deals.append(deal)
-
-                left_deals = []
-                for oid, pr in p_map.items():
-                    if oid not in t_map:
-                        ow_val = str(pr.get("opportunity_owner") or pr.get("owner") or "").strip()
-                        st_val = str(pr.get("stage_number") or pr.get("stage") or "").strip()
-                        deal = {
-                            "id": str(pr["opportunity_id_18"]),
-                            "opportunity_id_18": str(pr["opportunity_id_18"]),
-                            "opportunity_name": str(pr["opportunity_name"]),
-                            "account_name": str(pr["account_name"]),
-                            "forecast_category": str(pr["forecast_category"]),
-                            "forecast_acv_amount": float(pr["forecast_acv_amount"] or 0),
-                            "approval_status": str(pr["approval_status"]),
-                            "sub_region": str(pr["canonical_region"]),
-                            "business_unit_primary": str(pr["business_unit_primary"]),
-                            "close_date": pr["close_date"].isoformat() if hasattr(pr["close_date"], "isoformat") else str(pr["close_date"]) if pr["close_date"] else None,
-                            "delta_group": f"Left {res.data_slice} – moved or lost",
-                            "delta_acv_change": -float(pr["forecast_acv_amount"] or 0),
-                            "owner": ow_val,
-                            "opportunity_owner": ow_val,
-                            "stage": st_val,
-                            "stage_number": st_val,
-                        }
-                        left_deals.append(deal)
-
-                changed_deals = []
-                for oid in t_map:
-                    if oid in p_map:
-                        tr = t_map[oid]
-                        pr = p_map[oid]
-                        diff = round(float(tr["forecast_acv_amount"] or 0) - float(pr["forecast_acv_amount"] or 0), 2)
-                        if abs(diff) > 0.001:
-                            ow_val = str(tr.get("opportunity_owner") or tr.get("owner") or "").strip()
-                            st_val = str(tr.get("stage_number") or tr.get("stage") or "").strip()
-                            deal = {
-                                "id": str(tr["opportunity_id_18"]),
-                                "opportunity_id_18": str(tr["opportunity_id_18"]),
-                                "opportunity_name": str(tr["opportunity_name"]),
-                                "account_name": str(tr["account_name"]),
-                                "forecast_category": str(tr["forecast_category"]),
-                                "forecast_acv_amount": float(tr["forecast_acv_amount"] or 0),
-                                "approval_status": str(tr["approval_status"]),
-                                "sub_region": str(tr["canonical_region"]),
-                                "business_unit_primary": str(tr["business_unit_primary"]),
-                                "close_date": tr["close_date"].isoformat() if hasattr(tr["close_date"], "isoformat") else str(tr["close_date"]) if tr["close_date"] else None,
-                                "delta_group": "Amount changed",
-                                "delta_acv_change": diff,
-                                "owner": ow_val,
-                                "opportunity_owner": ow_val,
-                                "stage": st_val,
-                                "stage_number": st_val,
-                            }
-                            changed_deals.append(deal)
-
-                added_acv = round(sum(d["forecast_acv_amount"] for d in added_deals), 2)
-                left_acv = round(sum(d["forecast_acv_amount"] for d in left_deals), 2)
-                changed_diff = round(sum(d["delta_acv_change"] for d in changed_deals), 2)
-
-                # Net calculations
-                net_count = len(df) - len(prev_df)
-                net_acv = round(float(_sum(df, "forecast_acv_amount") - _sum(prev_df, "forecast_acv_amount")), 2)
-
-                all_delta_deals = added_deals + left_deals + changed_deals
-
-                delta_groups = {
-                    "added": {
-                        "name": f"Added to {res.data_slice} ({len(added_deals)})",
-                        "count": len(added_deals),
-                        "acv": added_acv,
-                        "deals": added_deals,
-                    },
-                    "left": {
-                        "name": f"Left {res.data_slice} – moved or lost ({len(left_deals)})",
-                        "count": len(left_deals),
-                        "acv": left_acv,
-                        "deals": left_deals,
-                    },
-                    "amount_changed": {
-                        "name": f"Amount changed ({len(changed_deals)})",
-                        "count": len(changed_deals),
-                        "acv": changed_diff,
-                        "deals": changed_deals,
-                    },
-                    "net": {
-                        "count": net_count,
-                        "acv": net_acv,
-                    }
-                }
-
+                diff_res = build_delta_diff(
+                    df,
+                    prev_df,
+                    full_curr_rows=full_curr_df,
+                    full_prev_rows=full_prev_df,
+                    slice_label=str(res.data_slice or "slice"),
+                )
                 return {
-                    "count": net_count,
-                    "acv": net_acv,
+                    "count": diff_res["count"],
+                    "acv": diff_res["acv"],
                     "filters_applied": filters_applied,
-                    "delta_groups": delta_groups,
-                    "deals": all_delta_deals,
+                    "delta_groups": diff_res["delta_groups"],
+                    "deals": diff_res["deals"],
                 }
+            return {"count": 0, "acv": 0.0, "no_baseline": True, "filters_applied": filters_applied, "deals": []}
+
+        if df.empty:
+            return {"count": 0, "acv": 0.0, "filters_applied": res.filters_applied, "deals": []}
 
 
         # ── Kind-based filters for Overview ──────────────────────────────────
@@ -1847,7 +1803,8 @@ class V2OverviewService:
             lw_snap = self._lastweek_snap(snap)
             eff_types = res.effective_types
 
-            t1_data, t2_data = self._compute_overview_custom_tiles(snap, eff_as_of_date, target_fp, eff_types)
+            target_owners = self._target_owners(fs, ctx)
+            t1_data, t2_data = self._compute_overview_custom_tiles(snap, eff_as_of_date, target_fp, eff_types, target_owners=target_owners)
             target_data = t1_data if kind == "proposal_pending" else t2_data
             curr_opps = target_data["deals"]
             label = "Proposal Pending" if kind == "proposal_pending" else "Jan 1st Renewals"
@@ -1856,7 +1813,7 @@ class V2OverviewService:
                 comp_snap = lw_snap if compare == "last_week" else yest_snap
                 comp_opps = []
                 if comp_snap:
-                    c1_data, c2_data = self._compute_overview_custom_tiles(comp_snap, eff_as_of_date, target_fp, eff_types)
+                    c1_data, c2_data = self._compute_overview_custom_tiles(comp_snap, eff_as_of_date, target_fp, eff_types, target_owners=target_owners)
                     comp_opps = c1_data["deals"] if kind == "proposal_pending" else c2_data["deals"]
                 return self._build_delta_deals_response(curr_opps, comp_opps, label, res.filters_applied)
 
@@ -1879,6 +1836,21 @@ class V2OverviewService:
 
         if region and region != "Total":
             df = df[df["canonical_region"] == region]
+
+        if country:
+            allowed_countries = (
+                [str(c).strip() for c in country if str(c).strip()]
+                if isinstance(country, (list, tuple, set))
+                else [c.strip() for c in str(country).split("||") if str(c).strip()]
+            )
+            if allowed_countries and not df.empty:
+                def _row_country(val: object) -> str:
+                    s = str(val or "").strip()
+                    return s if s and s.lower() not in ("nan", "none") else "Unspecified"
+                if "country_territory" in df.columns:
+                    df = df[df["country_territory"].map(_row_country).isin(allowed_countries)]
+                elif "Unspecified" not in allowed_countries:
+                    df = df.iloc[0:0]
 
         if approval_status and approval_status != "Total":
             if approval_status in ("not_approved", "unapproved", "Not Approved"):

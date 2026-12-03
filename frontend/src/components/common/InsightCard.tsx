@@ -23,6 +23,7 @@ export interface InsightCardProps {
   className?: string
   emptyText?: string
   spread?: boolean
+  compact?: boolean
 }
 
 /**
@@ -39,6 +40,7 @@ export default function InsightCard({
   className = '',
   emptyText = 'No specific signals detected for this view.',
   spread = false,
+  compact = false,
 }: InsightCardProps) {
   const toneDef = CONCEPT_COLORS[tone] || CONCEPT_COLORS.total
 
@@ -47,14 +49,14 @@ export default function InsightCard({
       className={clsx(
         'rounded-xl bg-[var(--bg-card)] border border-[var(--border)] border-l-4 shadow-[var(--card-shadow)]',
         toneDef.borderClass,
-        'p-4 sm:p-5 flex flex-col justify-between select-none transition-colors',
+        compact ? 'p-4 flex flex-col justify-between select-none transition-colors' : 'p-4 sm:p-5 flex flex-col justify-between select-none transition-colors',
         spread ? 'h-full' : '',
         className
       )}
     >
       <div className="flex-1 flex flex-col min-h-0">
         {/* Header - No decorative icon (F8) */}
-        <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-[var(--border-subtle)] shrink-0">
+        <div className={clsx('flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] shrink-0', compact ? 'mb-2 pb-1.5' : 'mb-3 pb-2')}>
           <div>
             <h3 className={clsx('text-sm font-bold uppercase tracking-wider', toneDef.titleClass)}>
               {title}
@@ -73,7 +75,7 @@ export default function InsightCard({
         <div
           className={clsx(
             'flex-1 min-h-0 flex flex-col',
-            spread ? 'justify-between gap-1.5 mt-0.5' : 'justify-start gap-2.5 my-1'
+            spread ? 'justify-between gap-1.5 mt-0.5' : compact ? 'justify-start gap-1.5 my-0.5' : 'justify-start gap-2.5 my-1'
           )}
         >
           {insights.length > 0 ? (
@@ -81,7 +83,8 @@ export default function InsightCard({
               <div
                 key={item.id}
                 className={clsx(
-                  'flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--bg-secondary)]/40 border border-[var(--border-subtle)] text-[var(--text-primary)] leading-snug text-xs sm:text-sm'
+                  'flex items-start gap-2 rounded-lg bg-[var(--bg-secondary)]/40 border border-[var(--border-subtle)] text-[var(--text-primary)] leading-snug text-xs sm:text-sm',
+                  compact ? 'px-2.5 py-1.5' : 'px-3 py-2'
                 )}
               >
                 <div className="flex-1">

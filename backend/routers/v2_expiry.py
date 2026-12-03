@@ -2,7 +2,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from backend.database import get_db
-from backend.services.context import UserContext, get_user_context, require_management_or_admin
+from backend.services.context import UserContext, get_user_context, require_portal_access
 from backend.services.v2_expiry_service import V2ExpiryService
 from backend.services.scopes import FilterSpec
 from backend.routers.deps import get_filter_spec
@@ -10,7 +10,7 @@ from backend.routers.deps import get_filter_spec
 router = APIRouter(
     prefix="/api/v2/expiry",
     tags=["v2_expiry"],
-    dependencies=[Depends(require_management_or_admin)],
+    dependencies=[Depends(require_portal_access)],
 )
 
 @router.get("/summary")
@@ -35,9 +35,11 @@ def get_deals(
     slippage: bool = Query(False),
     period_type: str = Query("fiscal"),
     kind: Optional[str] = None,
+    compare: Optional[str] = Query(None),
+    grid_year: Optional[str] = Query(None),
     filter_spec: FilterSpec = Depends(get_filter_spec),
     db: Session = Depends(get_db),
     ctx: UserContext = Depends(get_user_context),
 ):
     svc = V2ExpiryService(db)
-    return svc.get_deals(ctx, quarter=quarter, category=category, as_of=as_of, exclude_deleted_lost=exclude_deleted_lost, slippage=slippage, period_type=period_type, kind=kind, filter_spec=filter_spec)
+    return svc.get_deals(ctx, quarter=quarter, category=category, as_of=as_of, exclude_deleted_lost=exclude_deleted_lost, slippage=slippage, period_type=period_type, kind=kind, compare=compare, grid_year=grid_year, filter_spec=filter_spec)

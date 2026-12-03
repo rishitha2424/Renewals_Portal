@@ -13,6 +13,7 @@ import {
   getNotSubmittedNoticeLogs,
 } from '@/api/client'
 import { useNotSubmittedNotice, buildNoticePreview } from '@/components/common/NotSubmittedNote'
+import CustomerContactsPanel from '@/components/settings/CustomerContactsPanel'
 import { formatDate } from '@/utils/format'
 import { showToast } from '@/components/ui/Toast'
 import {
@@ -601,6 +602,9 @@ export default function Settings() {
           </form>
         </div>
       )}
+
+      {/* ── CUSTOMER CONTACTS & EXCEL UPLOAD (Admin Only) ── */}
+      {isAdmin && <CustomerContactsPanel />}
 
       {/* ── DISPLAY & SCALING SETTINGS (Available to all users) ── */}
       <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] shadow-xs overflow-hidden" id="display-settings">

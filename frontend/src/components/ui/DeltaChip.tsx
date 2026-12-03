@@ -36,36 +36,34 @@ export default function DeltaChip({
       ? ((Math.abs(value) / Math.abs(previousValue)) * 100).toFixed(1)
       : null
 
-  const sizeClasses = size === 'sm' ? 'text-xs px-2 py-0.5 rounded-md' : 'text-xs sm:text-sm px-2.5 py-1 rounded-md font-semibold'
+  const sizeClasses = size === 'sm' ? 'text-xs px-2 py-0.5 rounded' : 'text-xs sm:text-sm px-2.5 py-1 rounded-md font-medium'
 
-  // Neutral background with text-only polarity coloring
+  /* Restored neutral HEAD chip style (plain label + colored signed value, no arrows or indigo pill bg) */
   let colorClasses = 'bg-[var(--bg-secondary)] border border-[var(--border)] text-slate-500 dark:text-slate-400'
   if (!isZero) {
-    if (isBadDirectionIncrease) {
-      // bad direction: increase -> rose text; decrease -> emerald text
-      colorClasses = isPositive
-        ? 'bg-[var(--bg-secondary)] border border-[var(--border)] text-rose-600 dark:text-rose-400 font-medium'
-        : 'bg-[var(--bg-secondary)] border border-[var(--border)] text-emerald-600 dark:text-emerald-400 font-medium'
-    } else {
-      // standard: increase -> emerald text; decrease -> rose text
-      colorClasses = isPositive
-        ? 'bg-[var(--bg-secondary)] border border-[var(--border)] text-emerald-600 dark:text-emerald-400 font-medium'
-        : 'bg-[var(--bg-secondary)] border border-[var(--border)] text-rose-600 dark:text-rose-400 font-medium'
-    }
+    const isGood = isBadDirectionIncrease ? !isPositive : isPositive
+    colorClasses = isGood
+      ? 'bg-[var(--bg-secondary)] border border-[var(--border)] text-teal-700 dark:text-teal-300 font-semibold'
+      : 'bg-[var(--bg-secondary)] border border-[var(--border)] text-rose-600 dark:text-rose-400 font-semibold'
   }
 
   return (
     <span
       className={clsx(
-        'inline-flex items-center gap-1 font-medium rounded-sm select-none tabular-nums transition-colors',
+        'inline-flex items-center gap-1.5 select-none tabular-nums transition-colors',
         sizeClasses,
         colorClasses,
         className
       )}
     >
+      {/* {showIcon && <span aria-hidden="true" className="font-bold">{arrow}</span>} */}
       <span>{isPositive ? '+' : isZero ? '' : '-'}{formattedValue}</span>
-      {pct && <span className="opacity-75 font-normal">({pct}%)</span>}
-      {label && <span className="opacity-70">{label}</span>}
+      {pct && <span className="opacity-80 font-medium">({pct}%)</span>}
+      {label && (
+        <span className="text-[var(--text-muted)] font-normal text-xs">
+          {label}
+        </span>
+      )}
     </span>
   )
 }

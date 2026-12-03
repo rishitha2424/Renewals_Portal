@@ -936,7 +936,29 @@ def _execute_list_message_threads(
         if sender and sender.strip().lower() not in sender_name.lower():
             continue
         if clean_q:
-            text_pool = f"{deal_name} {account_name} {rm.deal_id} {opp_owner} {rm.subject} {latest_body}".lower()
+            # Search across all non-deleted messages in thread (body + visible sender/recipient names), deal, account, owner, subject
+            participant_names: list[str] = [sender_name, recipient_name]
+            msg_bodies: list[str] = []
+            for m in t_msgs:
+                if m.is_deleted:
+                    continue
+                if m.body:
+                    msg_bodies.append(m.body)
+                m_sender_user = user_map.get(str(m.sender_id)) if m.sender_id else None
+                m_sender = m_sender_user.name if m_sender_user else (m.sender_name or "")
+                if not ctx.is_admin and ((m_sender_user and m_sender_user.role == "admin") or m.sender_role == "admin"):
+                    m_sender = "Admin"
+                if m_sender:
+                    participant_names.append(m_sender)
+            text_pool = " ".join([
+                str(deal_name or ""),
+                str(account_name or ""),
+                str(rm.deal_id or ""),
+                str(opp_owner or ""),
+                str(rm.subject or ""),
+                *participant_names,
+                *msg_bodies,
+            ]).lower()
             if clean_q not in text_pool:
                 continue
 

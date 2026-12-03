@@ -2,9 +2,10 @@ import { appBase } from '@/appBase'
 import React, { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Printer, Presentation, FileSpreadsheet, Loader2, CheckCircle2, AlertCircle, Calendar, ArrowLeft, ArrowUp } from 'lucide-react'
+import { Printer, Presentation, FileSpreadsheet, Loader2, CheckCircle2, AlertCircle, Calendar, ArrowLeft, ArrowUp, Info } from 'lucide-react'
 import {
   getV2OverviewSummary,
+  getV2OverviewDeals,
   getApprovalsDistribution,
   getV2ExpirySummary,
   getV2RegionsSummary,
@@ -15,24 +16,58 @@ import {
   downloadReport,
 } from '@/api/client'
 import { useAppStore } from '@/store/appStore'
+import { useAuthStore } from '@/store/authStore'
 import { showToast } from '@/components/ui/Toast'
 import {
   formatCurrency,
   formatNumber,
   formatDate,
+  formatSelectedPeriodLabel,
+  isAllPeriodsSelection,
   getForecastCategoryLabel,
   getQuarterFromDate,
 } from '@/utils/format'
 import SectionNav from '@/components/common/SectionNav'
 import ExcludedTypesNote from '@/components/common/ExcludedTypesNote'
 import NotSubmittedNote from '@/components/common/NotSubmittedNote'
+import DealListModal from '@/components/common/DealListModal'
+import OpportunityDrawer from '@/components/overview/OpportunityDrawer'
 
 export default function ExecutiveView() {
-  const { activeSnapshotId, setActiveSnapshotId, compareSnapshotId, snapshots: storeSnapshots } = useAppStore()
+  const { activeSnapshotId, setActiveSnapshotId, compareSnapshotId, snapshots: storeSnapshots, globalFilters } = useAppStore()
+  const { currentUser } = useAuthStore()
+  const isKam = currentUser?.role === 'kam'
+  const showExecRegions = !isKam || (currentUser?.kam_region_count ?? 0) >= 2
+  const execPeriod = isKam ? (globalFilters?.period || 'current_quarter') : 'current_quarter'
+  const execIsAllPeriods = isKam && isAllPeriodsSelection(execPeriod)
   const [downloadingFormat, setDownloadingFormat] = useState<'pptx' | 'xlsx' | null>(null)
   const navigate = useNavigate()
   const [scrollProgress, setScrollProgress] = useState(0)
   const [showScrollTop, setShowScrollTop] = useState(false)
+  const [deltaModal, setDeltaModal] = useState<{ title: string; deals: any[]; deltaGroups?: any } | null>(null)
+  const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
+
+  const openExecDeltaModal = async (kind: 'delta_yesterday' | 'delta_lastweek') => {
+    const label = kind === 'delta_yesterday' ? 'yesterday' : 'last week'
+    try {
+      const res = await getV2OverviewDeals({
+        kind,
+        as_of: effectiveSnapshotId,
+        filterSpec: {
+          as_of: effectiveSnapshotId,
+          sales_types: ['Renewals'],
+          period: execPeriod,
+        },
+      })
+      setDeltaModal({
+        title: `Changed deals - Movement vs ${label}`,
+        deals: res.deals || [],
+        deltaGroups: res.delta_groups,
+      })
+    } catch (err: any) {
+      showToast.error(err?.response?.data?.detail || 'Could not load changed deals')
+    }
+  }
 
   useEffect(() => {
     const onScroll = () => {
@@ -59,15 +94,15 @@ export default function ExecutiveView() {
 
   // 1. Overview Summary (Headline, Forecast categories, Movements)
   const overviewQuery = useQuery({
-    queryKey: ['exec-v2-overview', effectiveSnapshotId],
-    queryFn: () => getV2OverviewSummary({ as_of: effectiveSnapshotId, sales_types: ['Renewals'], period: 'current_quarter' }),
+    queryKey: ['exec-v2-overview', effectiveSnapshotId, execPeriod],
+    queryFn: () => getV2OverviewSummary({ as_of: effectiveSnapshotId, sales_types: ['Renewals'], period: execPeriod }),
     enabled: !!effectiveSnapshotId,
   })
 
   // 2. Approvals Distribution
   const approvalsQuery = useQuery({
-    queryKey: ['exec-v2-approvals', effectiveSnapshotId],
-    queryFn: () => getApprovalsDistribution(effectiveSnapshotId ?? undefined, 'yesterday', false, { as_of: effectiveSnapshotId, sales_types: ['Renewals'], period: 'current_quarter' }),
+    queryKey: ['exec-v2-approvals', effectiveSnapshotId, execPeriod],
+    queryFn: () => getApprovalsDistribution(effectiveSnapshotId ?? undefined, 'yesterday', false, { as_of: effectiveSnapshotId, sales_types: ['Renewals'], period: execPeriod }),
     enabled: !!effectiveSnapshotId,
   })
 
@@ -80,30 +115,30 @@ export default function ExecutiveView() {
 
   // 4. Regions Summary
   const regionsQuery = useQuery({
-    queryKey: ['exec-v2-regions', effectiveSnapshotId],
-    queryFn: () => getV2RegionsSummary({ as_of: effectiveSnapshotId, compare: 'yesterday' }),
+    queryKey: ['exec-v2-regions', effectiveSnapshotId, execPeriod],
+    queryFn: () => getV2RegionsSummary({ as_of: effectiveSnapshotId, compare: 'yesterday', ...(isKam ? { period: execPeriod } : {}) }),
     enabled: !!effectiveSnapshotId,
   })
 
   // 5. Business Units Summary
   const buQuery = useQuery({
-    queryKey: ['exec-v2-bu', effectiveSnapshotId],
-    queryFn: () => getV2BusinessUnitsSummary({ as_of: effectiveSnapshotId, compare: 'yesterday' }),
+    queryKey: ['exec-v2-bu', effectiveSnapshotId, execPeriod],
+    queryFn: () => getV2BusinessUnitsSummary({ as_of: effectiveSnapshotId, compare: 'yesterday', ...(isKam ? { period: execPeriod } : {}) }),
     enabled: !!effectiveSnapshotId,
   })
 
   // 6. Delayed Summary
   const delayedQuery = useQuery({
-    queryKey: ['exec-v2-delayed', effectiveSnapshotId],
-    queryFn: () => getV2DelayedSummary({ as_of: effectiveSnapshotId, compare: 'yesterday' }),
+    queryKey: ['exec-v2-delayed', effectiveSnapshotId, execPeriod],
+    queryFn: () => getV2DelayedSummary({ as_of: effectiveSnapshotId, compare: 'yesterday', ...(isKam ? { period: execPeriod } : {}) }),
     enabled: !!effectiveSnapshotId,
   })
 
-  // 7. Reconcile check
+  // 7. Reconcile check (internal/admin & management only)
   const reconcileQuery = useQuery({
     queryKey: ['exec-v2-reconcile', effectiveSnapshotId],
     queryFn: () => getExplorerReconcile(effectiveSnapshotId),
-    enabled: !!effectiveSnapshotId,
+    enabled: !!effectiveSnapshotId && !isKam,
   })
 
   const isLoading =
@@ -155,11 +190,11 @@ export default function ExecutiveView() {
     list.push({ id: 'exec-movement', title: 'Baselines' })
     if (approvalsQuery.data?.statuses?.length) list.push({ id: 'exec-approvals', title: 'Approval Status' })
     if (expiryQuery.data?.grids) list.push({ id: 'exec-expiry', title: 'Expiry Quarter' })
-    if (regionsQuery.data?.regions?.length) list.push({ id: 'exec-regions', title: regionsQuery.data.regions.length > 10 ? 'Top 10 Regions' : 'Regions by ACV' })
+    if (showExecRegions && regionsQuery.data?.regions?.length) list.push({ id: 'exec-regions', title: regionsQuery.data.regions.length > 10 ? 'Top 10 Regions' : 'Regions by ACV' })
     if (buQuery.data?.rows?.length) list.push({ id: 'exec-bu', title: 'Business Units' })
     if (delayedQuery.data?.delayed_renewals || delayedQuery.data?.slippage) list.push({ id: 'exec-delayed', title: 'Delayed & Slippage to 2027' })
     return list
-  }, [overviewQuery.data, approvalsQuery.data, expiryQuery.data, regionsQuery.data, buQuery.data, delayedQuery.data])
+  }, [overviewQuery.data, approvalsQuery.data, expiryQuery.data, regionsQuery.data, buQuery.data, delayedQuery.data, showExecRegions])
 
   const currentSnapshotDate = overviewQuery.data?.snapshot_date || ''
 
@@ -221,6 +256,9 @@ export default function ExecutiveView() {
 
   const snapshotDate = overview.snapshot_date || ''
   const period = getQuarterFromDate(snapshotDate)
+  const displayPeriod = execIsAllPeriods
+    ? 'All periods'
+    : (isKam && execPeriod && execPeriod !== 'current_quarter' ? (overview.data_slice || period) : period)
   const total = overview.total || { count: 0, acv: 0 }
   const totalCount = total.count || 0
   const totalAcv = total.acv || 0
@@ -312,6 +350,32 @@ export default function ExecutiveView() {
       })
     })
   }
+
+  const expiryShowsOtherPeriods = (() => {
+    if (!isKam || execIsAllPeriods || expiryRows.length === 0) return false
+    const p = (execPeriod || 'current_quarter').trim()
+    if (p === 'current_quarter') {
+      const cq = getQuarterFromDate(overview?.snapshot_date)
+      return cq ? expiryRows.some((r: any) => String(r.quarter || '').toUpperCase() !== cq.toUpperCase()) : true
+    }
+    if (p === 'next_quarter') {
+      const cq = getQuarterFromDate(overview?.snapshot_date)
+      if (!cq) return true
+      const [qS, yS] = cq.split('-')
+      const qN = Number(qS.replace('Q', ''))
+      const yN = Number(yS)
+      const nq = qN < 4 ? `Q${qN + 1}-${yN}` : `Q1-${yN + 1}`
+      return expiryRows.some((r: any) => String(r.quarter || '').toUpperCase() !== nq.toUpperCase())
+    }
+    if (/^Q[1-4]-\d{4}$/i.test(p)) {
+      return expiryRows.some((r: any) => String(r.quarter || '').toUpperCase() !== p.toUpperCase())
+    }
+    const fyMatch = p.match(/^FY(\d{4})$/i)
+    if (fyMatch) {
+      return expiryRows.some((r: any) => !String(r.quarter || '').endsWith(`-${fyMatch[1]}`))
+    }
+    return false
+  })()
 
   // Top 10 Regions
   const allRegions = regions.regions || []
@@ -542,6 +606,24 @@ export default function ExecutiveView() {
       {/* Dynamic Section Navigation (Screen only) */}
       <SectionNav sections={executiveSections} className="no-print mb-6" />
 
+      {isKam && (
+        <div
+          id="kam-period-banner"
+          className="mb-4 flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-50 px-3.5 py-2 text-xs text-sky-900"
+        >
+          <Info className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+          {execIsAllPeriods ? (
+            <span>
+              <strong>Showing:</strong> All periods.
+            </span>
+          ) : (
+            <span>
+              <strong>Showing:</strong> {formatSelectedPeriodLabel(execPeriod, currentSnapshotDate)}. To see next quarter or the full year, change Period in the top bar.
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Snapshot Date Mismatch Warning */}
       {hasSnapshotDateMismatch && (
         <div className="mb-6 p-4 rounded-lg bg-red-50 border-2 border-red-500 text-red-900 flex items-start gap-3" id="executive-snapshot-mismatch-warning">
@@ -585,7 +667,7 @@ export default function ExecutiveView() {
                 Mobileum Renewals Intelligence · Executive Summary
               </h1>
               <p className="text-xs text-slate-500 font-medium">
-                Executive Portfolio Update · As of <span className="font-semibold text-slate-800">{formatDate(snapshotDate)}</span> · Period: <span className="font-semibold text-slate-800">{period}</span> · Scope: <span className="font-semibold text-slate-800">Renewals</span>
+                Executive Portfolio Update · As of <span className="font-semibold text-slate-800">{formatDate(snapshotDate)}</span> · Period: <span className="font-semibold text-slate-800">{displayPeriod}</span> · Scope: <span className="font-semibold text-slate-800">Renewals</span>
               </p>
             </div>
           </div>
@@ -609,8 +691,8 @@ export default function ExecutiveView() {
           </span>
         </div>
         <div className="text-right text-xs">
-          <span className="text-slate-500 block">Current Quarter Filter:</span>
-          <span className="font-semibold text-slate-700">{period} (Renewals Sales Type)</span>
+          <span className="text-slate-500 block">{execIsAllPeriods ? 'Selected Period Filter:' : 'Current Quarter Filter:'}</span>
+          <span className="font-semibold text-slate-700">{displayPeriod} (Renewals Sales Type)</span>
         </div>
       </div>
 
@@ -679,8 +761,15 @@ export default function ExecutiveView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                <tr className="hover:bg-slate-50/50">
-                  <td className="px-4 py-2 text-left font-medium text-slate-800">Movement vs. Yesterday</td>
+                <tr
+                  className={deltaYesterday ? 'hover:bg-teal-50/50 cursor-pointer transition-colors' : 'hover:bg-slate-50/50'}
+                  onClick={() => deltaYesterday && openExecDeltaModal('delta_yesterday')}
+                  title={deltaYesterday ? 'Click to view changed deals vs yesterday' : 'No baseline available'}
+                >
+                  <td className="px-4 py-2 text-left font-medium text-slate-800">
+                    <span>Movement vs. Yesterday</span>
+                    {deltaYesterday && <span className="ml-2 text-[10px] font-semibold text-[#00A3AD]">View deals →</span>}
+                  </td>
                   <td className="px-4 py-2 text-center text-slate-500">{deltaYesterday ? formatDate(deltaYesterday.snapshot_date || '') : '—'}</td>
                   {deltaYesterday ? (
                     <>
@@ -688,18 +777,22 @@ export default function ExecutiveView() {
                         {deltaYesterday.count > 0 ? `+${deltaYesterday.count}` : deltaYesterday.count}
                       </td>
                       <td className={`px-4 py-2 text-center tabular-nums font-semibold ${deltaYesterday.acv < 0 ? 'text-rose-600' : deltaYesterday.acv > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
-                        {deltaYesterday.acv >= 0 ? `+${formatCurrency(deltaYesterday.acv)}` : `-${formatCurrency(Math.abs(deltaYesterday.acv))}`}
+                        {deltaYesterday.acv > 0 ? `+${formatCurrency(deltaYesterday.acv)}` : deltaYesterday.acv < 0 ? `-${formatCurrency(Math.abs(deltaYesterday.acv))}` : '$0'}
                       </td>
                     </>
                   ) : (
-                    <>
-                      <td className="px-4 py-2 text-center text-slate-400 font-normal">n/a</td>
-                      <td className="px-4 py-2 text-center text-slate-400 font-normal">n/a</td>
-                    </>
+                    <td colSpan={2} className="px-4 py-2 text-center text-slate-400 font-normal">No baseline available</td>
                   )}
                 </tr>
-                <tr className="hover:bg-slate-50/50">
-                  <td className="px-4 py-2 text-left font-medium text-slate-800">Movement vs. Last Week</td>
+                <tr
+                  className={deltaLastWeek ? 'hover:bg-teal-50/50 cursor-pointer transition-colors' : 'hover:bg-slate-50/50'}
+                  onClick={() => deltaLastWeek && openExecDeltaModal('delta_lastweek')}
+                  title={deltaLastWeek ? 'Click to view changed deals vs last week' : 'No baseline available'}
+                >
+                  <td className="px-4 py-2 text-left font-medium text-slate-800">
+                    <span>Movement vs. Last Week</span>
+                    {deltaLastWeek && <span className="ml-2 text-[10px] font-semibold text-[#00A3AD]">View deals →</span>}
+                  </td>
                   <td className="px-4 py-2 text-center text-slate-500">{deltaLastWeek ? formatDate(deltaLastWeek.snapshot_date || '') : '—'}</td>
                   {deltaLastWeek ? (
                     <>
@@ -707,14 +800,11 @@ export default function ExecutiveView() {
                         {deltaLastWeek.count > 0 ? `+${deltaLastWeek.count}` : deltaLastWeek.count}
                       </td>
                       <td className={`px-4 py-2 text-center tabular-nums font-semibold ${deltaLastWeek.acv < 0 ? 'text-rose-600' : deltaLastWeek.acv > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
-                        {deltaLastWeek.acv >= 0 ? `+${formatCurrency(deltaLastWeek.acv)}` : `-${formatCurrency(Math.abs(deltaLastWeek.acv))}`}
+                        {deltaLastWeek.acv > 0 ? `+${formatCurrency(deltaLastWeek.acv)}` : deltaLastWeek.acv < 0 ? `-${formatCurrency(Math.abs(deltaLastWeek.acv))}` : '$0'}
                       </td>
                     </>
                   ) : (
-                    <>
-                      <td className="px-4 py-2 text-center text-slate-400 font-normal">n/a</td>
-                      <td className="px-4 py-2 text-center text-slate-400 font-normal">n/a</td>
-                    </>
+                    <td colSpan={2} className="px-4 py-2 text-center text-slate-400 font-normal">No baseline available</td>
                   )}
                 </tr>
               </tbody>
@@ -779,10 +869,17 @@ export default function ExecutiveView() {
       {/* Expiry Quarter × Forecast Category table */}
       <section id="exec-expiry" className="scroll-mt-24 mb-6 page-break-avoid">
         <div className="border border-slate-200 rounded-lg overflow-hidden shadow-none">
-          <div className="px-4 py-2.5 bg-indigo-50/60 border-b border-slate-200 border-l-4 border-l-indigo-600 flex items-center justify-between">
-            <h2 className="font-bold text-xs uppercase tracking-wider text-indigo-900">
-              4. Expiry Quarter × Forecast Category
-            </h2>
+          <div className="px-4 py-2.5 bg-indigo-50/60 border-b border-slate-200 border-l-4 border-l-indigo-600 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-bold text-xs uppercase tracking-wider text-indigo-900">
+                4. Expiry Quarter × Forecast Category
+              </h2>
+              {isKam && !execIsAllPeriods && expiryShowsOtherPeriods && (
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  This table shows all periods, not only {formatSelectedPeriodLabel(execPeriod, currentSnapshotDate)} (grouped by service end date; Overview totals use close date).
+                </p>
+              )}
+            </div>
             <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="text-[11px] font-medium text-slate-500 hover:text-[#00A3AD] transition-colors no-print cursor-pointer">↑ Top</button>
           </div>
           <div className="overflow-hidden">
@@ -826,7 +923,8 @@ export default function ExecutiveView() {
         </div>
       </section>
 
-      {/* Top 10 Regions by ACV table */}
+      {/* Top 10 Regions by ACV table (hidden for single-region KAM) */}
+      {showExecRegions && (
       <section id="exec-regions" className="scroll-mt-24 mb-6 page-break-avoid">
         <div className="border border-slate-200 rounded-lg overflow-hidden shadow-none">
           <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-200 border-l-4 border-l-[#12284C] flex items-center justify-between">
@@ -868,6 +966,7 @@ export default function ExecutiveView() {
           </div>
         </div>
       </section>
+      )}
 
       {/* Business Unit table */}
       <section id="exec-bu" className="scroll-mt-24 mb-6 page-break-avoid">
@@ -1087,28 +1186,57 @@ export default function ExecutiveView() {
 
       {/* Footer */}
       <footer className="mt-8 pt-4 border-t border-slate-300 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 page-break-avoid">
-        <div className="flex items-center gap-2">
-          {reconcile.status === 'reconciled' ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-50 text-emerald-800 font-semibold border border-emerald-300" id="executive-reconcile-badge">
-              <CheckCircle2 size={13} className="text-emerald-600" />
-              Source check: reconciles to Excel
+        {!isKam ? (
+          <div className="flex items-center gap-2">
+            {reconcile.status === 'reconciled' ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-50 text-emerald-800 font-semibold border border-emerald-300" id="executive-reconcile-badge">
+                <CheckCircle2 size={13} className="text-emerald-600" />
+                Source check: reconciles to Excel
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-50 text-rose-800 font-semibold border border-rose-300" id="executive-reconcile-badge">
+                <AlertCircle size={13} className="text-rose-600" />
+                Source check: {reconcile.error || reconcile.detail || 'mismatch against Excel control sheet'}
+              </span>
+            )}
+            <span className="text-slate-400">
+              · Full snapshot: {reconcile?.whole_snapshot?.total_rows != null && reconcile?.whole_snapshot?.total_acv != null ? `${formatNumber(reconcile.whole_snapshot.total_rows)} deals / ${formatCurrency(reconcile.whole_snapshot.total_acv)}` : 'Not available'}
             </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-50 text-rose-800 font-semibold border border-rose-300" id="executive-reconcile-badge">
-              <AlertCircle size={13} className="text-rose-600" />
-              Source check: {reconcile.error || reconcile.detail || 'mismatch against Excel control sheet'}
-            </span>
-          )}
-          <span className="text-slate-400">
-            · Full snapshot: {reconcile?.whole_snapshot?.total_rows != null && reconcile?.whole_snapshot?.total_acv != null ? `${formatNumber(reconcile.whole_snapshot.total_rows)} deals / ${formatCurrency(reconcile.whole_snapshot.total_acv)}` : 'Not available'}
-          </span>
-        </div>
+          </div>
+        ) : (
+          <div className="text-slate-500">
+            {!execIsAllPeriods && (
+              <>Period: <span className="font-semibold text-slate-700">{formatSelectedPeriodLabel(execPeriod, currentSnapshotDate)}</span></>
+            )}
+          </div>
+        )}
 
         <div className="text-right">
           <p>Generated: <span className="tabular-nums text-slate-700">{generatedAt}</span></p>
           <p className="text-[10px] text-slate-400">Mobileum Horizon Renewals Intelligence · Executive Summary</p>
         </div>
       </footer>
+
+      {deltaModal && (
+        <DealListModal
+          title={deltaModal.title}
+          deals={deltaModal.deals}
+          deltaGroups={deltaModal.deltaGroups}
+          isLoading={false}
+          onClose={() => setDeltaModal(null)}
+          onSelectOpp={(id) => {
+            setDeltaModal(null)
+            setSelectedOppId(id)
+          }}
+        />
+      )}
+
+      {selectedOppId && (
+        <OpportunityDrawer
+          oppId={selectedOppId}
+          onClose={() => setSelectedOppId(null)}
+        />
+      )}
     </div>
   )
 }
