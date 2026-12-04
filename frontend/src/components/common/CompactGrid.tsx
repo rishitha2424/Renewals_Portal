@@ -382,7 +382,9 @@ export default function CompactGrid({
     <div
       className={clsx(
         'card overflow-hidden border border-[var(--border)] table-card',
-        fillHeight && 'h-full w-full flex-1 flex flex-col justify-between'
+        /* Use justify-start instead of justify-between so tables never leave blank vertical gaps below header bar:
+        fillHeight && 'h-full w-full flex-1 flex flex-col justify-between' */
+        fillHeight && 'h-full w-full flex-1 flex flex-col justify-start'
       )}
       style={fillHeight ? { width: '100%' } : undefined}
     >

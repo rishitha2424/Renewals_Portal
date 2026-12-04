@@ -406,9 +406,9 @@ export default function Expiry() {
             )}
 
             {/* Expiry Profile Stacked Column Chart */}
-            <Card id="expiry-profile" className="p-5 flex flex-col justify-between hover:border-[var(--primary)] transition-colors scroll-mt-24 h-full min-w-0">
+            <Card id="expiry-profile" className="p-4 flex flex-col justify-between hover:border-[var(--primary)] transition-colors scroll-mt-24 h-full min-w-0">
               <div className="flex-1 flex flex-col justify-between min-h-0">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 shrink-0">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2 shrink-0">
                   <div>
                     <div className="flex items-center gap-2">
                       <h2 className="text-base font-semibold text-[var(--text-primary)]">Expiry Profile</h2>
@@ -450,10 +450,12 @@ export default function Expiry() {
                   }
 
                   const maxAcv = Math.max(...chartData.map((d: any) => d.total_acv || 0), 1)
-                  const chartHeightPx = 170
+                  /* Tightened chart height from 170 -> 144 so Expiry Profile never forces an empty band below FY 2026 Expiry TOTAL:
+                  const chartHeightPx = 170 */
+                  const chartHeightPx = 144
 
                   return (
-                    <div className="pt-2 pb-1 my-auto">
+                    <div className="pt-1 pb-0.5 my-auto">
                       <div className="flex items-end justify-between gap-2 overflow-x-auto pb-1">
                         {chartData.map((col: any) => {
                           const total = col.total_acv || 0

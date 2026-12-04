@@ -34,7 +34,9 @@ import {
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAppStore, FilterSpec, DEFAULT_FILTER_SPEC } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
-import { getSnapshots, getFilterOptions, downloadReport, downloadKamReport, authChangePassword } from '@/api/client'
+// import { getSnapshots, getFilterOptions, downloadReport, downloadKamReport, authChangePassword } from '@/api/client'
+import { getFilterOptions, downloadReport, downloadKamReport, authChangePassword } from '@/api/client'
+import { useSnapshotsSync } from '@/hooks/useSnapshotsSync'
 import { formatDate } from '@/utils/format'
 import { showToast } from '@/components/ui/Toast'
 import NotificationPanel from '@/components/notifications/NotificationPanel'
@@ -55,8 +57,8 @@ export default function Topbar() {
     setActiveSnapshotId,
     compareSnapshotId,
     setCompareSnapshotId,
-    snapshots,
-    setSnapshots,
+    snapshots: storeSnapshots,
+    // setSnapshots,
     globalFilters,
     setGlobalFilters,
     resetGlobalFilters,
@@ -92,6 +94,7 @@ export default function Topbar() {
   const location = useLocation()
   const isExplorer = location.pathname.startsWith('/opportunities') || location.pathname.startsWith('/explore')
 
+  /* Querying snapshots without syncing cache hits caused store snapshots to stay [] after returning from /executive:
   const { data: fetchedSnapshots = [], isLoading: snapshotsLoading } = useQuery({
     queryKey: ['snapshots'],
     queryFn: async () => {
@@ -100,6 +103,9 @@ export default function Topbar() {
       return res
     },
   })
+  */
+  const { data: fetchedSnapshots = [], isLoading: snapshotsLoading } = useSnapshotsSync()
+  const snapshots = storeSnapshots.length > 0 ? storeSnapshots : fetchedSnapshots
 
   // Dynamic filter options
   const { data: filterOpts } = useQuery({

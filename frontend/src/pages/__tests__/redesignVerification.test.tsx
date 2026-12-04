@@ -2,7 +2,9 @@ import React from 'react'
 import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import Shell from '@/components/layout/Shell'
+import ExecutiveView from '@/pages/ExecutiveView'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
 import { NAV_ITEMS, KAM_NAV_ITEMS } from '@/config/nav'
@@ -531,6 +533,11 @@ vi.mock('@/api/client', () => ({
   downloadExplorerData: vi.fn(() => Promise.resolve()),
   downloadReport: vi.fn(() => Promise.resolve({ filename: 'report.pptx' })),
   downloadKamReport: vi.fn(() => Promise.resolve({ filename: 'kam.pptx' })),
+  getApprovalsDistribution: vi.fn(() => Promise.resolve({ snapshot_date: '2026-10-23', statuses: [{ status: 'Approved', count: 10, acv: 10000000 }], total: { count: 20, acv: 18000000 } })),
+  getV2RegionsSummary: vi.fn(() => Promise.resolve(REGIONS_SUMMARY)),
+  getV2BusinessUnitsSummary: vi.fn(() => Promise.resolve({ snapshot_date: '2026-10-23', rows: [], total: { count: 20, acv: 18000000 } })),
+  getV2DelayedSummary: vi.fn(() => Promise.resolve(DELAYED_SUMMARY)),
+  getNotifications: vi.fn(() => Promise.resolve({ unread_by_category: { messages: 0, comments: 0, alerts: 0, total: 0 }, items: [] })),
   getAdminStatus: vi.fn(() => Promise.resolve({ is_admin: true })),
   getCurrentUser: vi.fn(() => Promise.resolve({ username: 'admin', role: 'admin' })),
   getNotSubmittedNotice: vi.fn(() => Promise.resolve({
@@ -1495,5 +1502,49 @@ describe('Portal Redesign Verification', () => {
     fireEvent.click(saveContactBtn)
 
     await waitFor(() => expect(document.body.textContent).toContain('Alice Client, updated@carrier.com, +1-555-0101'))
+  })
+
+  it('P. Returning from Executive Summary via Back button keeps snapshots synced in Topbar and portal pages without reload (Admin/Management & KAM)', async () => {
+    for (const role of ['admin', 'kam'] as const) {
+      sessionStorage.clear()
+      useAppStore.setState({
+        activeSnapshotId: null,
+        compareSnapshotId: null,
+        snapshots: [],
+      })
+      useAuthStore.setState({
+        currentUser: role === 'kam'
+          ? ({ id: 'kam-1', username: 'alice', role: 'kam', owner_name: 'Alice KAM', kam_region_count: 1, email: 'alice@example.com' } as any)
+          : ({ id: 'admin-1', username: 'admin', role: 'admin', email: 'admin@example.com' } as any),
+        isAuthenticated: true,
+        isInitializing: false,
+      })
+
+      // Match production main.tsx 2-minute staleTime so Topbar hits cached ['snapshots'] from ExecutiveView
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 1000 * 60 * 2 } } })
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/executive']}>
+            <Routes>
+              <Route path="/executive" element={<ExecutiveView />} />
+              <Route element={<Shell />}>
+                <Route path="/" element={<Dashboard />} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+
+      await waitFor(() => expect(document.getElementById('exec-back-btn')).toBeTruthy())
+      await waitFor(() => expect(document.body.textContent).toContain('20 deals'))
+      fireEvent.click(document.getElementById('exec-back-btn')!)
+
+      await waitFor(() => expect(document.body.textContent).toContain('Renewals Overview'))
+      expect(document.body.textContent).not.toContain('No snapshot available')
+      expect(document.body.textContent).not.toContain('Select date')
+      await waitFor(() => expect(document.body.textContent).toContain('$18.00M'))
+      expect(document.body.textContent).not.toContain('No snapshot available')
+      cleanup()
+    }
   })
 })

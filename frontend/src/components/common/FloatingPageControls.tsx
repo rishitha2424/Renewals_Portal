@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { ArrowUp, ChevronUp, ChevronDown } from 'lucide-react'
 
 interface FloatingPageControlsProps {
@@ -6,93 +7,104 @@ interface FloatingPageControlsProps {
 }
 
 export const FloatingPageControls: React.FC<FloatingPageControlsProps> = ({ scrollContainerRef }) => {
+  /* Previously hidden until top > 250; keep visible immediately on page landing per user request:
   const [isVisible, setIsVisible] = useState(false)
-
+  useEffect(() => { ... setIsVisible(top > 250) ... }, [scrollContainerRef])
+  if (!isVisible) return null
+  */
+  const [, setMounted] = useState(false)
   useEffect(() => {
-    const getScrollTop = () => {
-      if (scrollContainerRef?.current) {
-        return scrollContainerRef.current.scrollTop
-      }
-      return window.pageYOffset || document.documentElement.scrollTop
-    }
-
-    const handleScroll = () => {
-      const top = getScrollTop()
-      setIsVisible(top > 250)
-    }
-
-    const container = scrollContainerRef?.current
-    if (container) {
-      container.addEventListener('scroll', handleScroll, { passive: true })
-    }
-    window.addEventListener('scroll', handleScroll, { passive: true })
-
-    return () => {
-      if (container) {
-        container.removeEventListener('scroll', handleScroll)
-      }
-      window.removeEventListener('scroll', handleScroll)
-    }
-  }, [scrollContainerRef])
-
-  if (!isVisible) {
-    return null
-  }
+    setMounted(true)
+  }, [])
 
   const prefersReduced =
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const behavior: ScrollBehavior = prefersReduced ? 'auto' : 'smooth'
+
+  const getActiveScroller = (): HTMLElement | null => {
+    if (scrollContainerRef?.current) {
+      return scrollContainerRef.current
+    }
+    if (typeof document === 'undefined') return null
+    if (document.body.scrollHeight > document.body.clientHeight && (document.body.scrollTop > 0 || document.documentElement.scrollTop === 0)) {
+      return document.body
+    }
+    return (document.scrollingElement as HTMLElement) || document.documentElement
+  }
 
   const scrollToTop = () => {
     if (scrollContainerRef?.current) {
-      scrollContainerRef.current.scrollTo({
-        top: 0,
-        behavior: prefersReduced ? 'auto' : 'smooth',
-      })
+      scrollContainerRef.current.scrollTo({ top: 0, behavior })
     }
-    window.scrollTo({
-      top: 0,
-      behavior: prefersReduced ? 'auto' : 'smooth',
-    })
+    window.scrollTo({ top: 0, behavior })
+    if (typeof document !== 'undefined') {
+      document.documentElement?.scrollTo?.({ top: 0, behavior })
+      document.body?.scrollTo?.({ top: 0, behavior })
+    }
   }
 
   const scrollBySection = (direction: 'up' | 'down') => {
-    const sections = Array.from(
-      document.querySelectorAll<HTMLElement>('[id^="overview-"], [id^="regions-"], [id^="approvals-"], [id^="bu-"], [id^="delayed-"], [id^="expiry-"], [id^="exec-"]')
+    const rawSections = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[id^="overview-"], [id^="regions-"], [id^="approvals-"], [id^="bu-"], [id^="delayed-"], [id^="expiry-"], [id^="exec-"], [id^="explorer-"], [id^="uploads-"]'
+      )
     ).filter((el) => el.offsetParent !== null)
 
+    const container = getActiveScroller()
+    const containerTop = scrollContainerRef?.current
+      ? scrollContainerRef.current.getBoundingClientRect().top
+      : 0
+
+    // Deduplicate nested section anchors at nearly identical vertical positions (e.g. #overview-portfolio & #overview-hero)
+    const sectionsWithTop = rawSections
+      .map((el) => ({ el, relTop: el.getBoundingClientRect().top - containerTop }))
+      .sort((a, b) => a.relTop - b.relTop)
+
+    const sections: { el: HTMLElement; relTop: number }[] = []
+    for (const item of sectionsWithTop) {
+      const last = sections[sections.length - 1]
+      if (!last || Math.abs(item.relTop - last.relTop) > 40) {
+        sections.push(item)
+      }
+    }
+
+    const stickyClearance = 60
+
     if (sections.length === 0) {
-      scrollToTop()
+      if (direction === 'up') {
+        scrollToTop()
+      } else if (container) {
+        container.scrollBy({ top: Math.round((container.clientHeight || window.innerHeight) * 0.75), behavior })
+      } else {
+        window.scrollBy({ top: Math.round(window.innerHeight * 0.75), behavior })
+      }
       return
     }
 
-    const currentScroll = scrollContainerRef?.current ? scrollContainerRef.current.scrollTop : window.pageYOffset
-    const targetOffset = 80 // topbar offset
-
     if (direction === 'down') {
-      const nextSection = sections.find((s) => {
-        const top = s.offsetTop - targetOffset
-        return top > currentScroll + 30
-      })
+      const nextSection = sections.find((s) => s.relTop > stickyClearance + 45)
       if (nextSection) {
-        nextSection.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' })
+        nextSection.el.scrollIntoView({ behavior, block: 'start' })
+      } else if (container) {
+        container.scrollBy({ top: Math.round((container.clientHeight || window.innerHeight) * 0.7), behavior })
       }
     } else {
-      const prevSections = sections.filter((s) => {
-        const top = s.offsetTop - targetOffset
-        return top < currentScroll - 30
-      })
+      const prevSections = sections.filter((s) => s.relTop < -20)
       if (prevSections.length > 0) {
         const prevSection = prevSections[prevSections.length - 1]
-        prevSection.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' })
+        prevSection.el.scrollIntoView({ behavior, block: 'start' })
       } else {
         scrollToTop()
       }
     }
   }
 
-  return (
-    <div className="fixed bottom-6 right-6 z-40 hidden sm:flex items-center gap-1 p-1 bg-[var(--bg-card)] border border-[var(--border)] rounded-full shadow-lg backdrop-blur-md text-[var(--text-secondary)]">
+  const controlsNode = (
+    <div
+      className="fixed bottom-6 right-6 z-40 hidden sm:flex items-center gap-1 p-1 bg-[var(--bg-card)] border border-[var(--border)] rounded-full shadow-lg backdrop-blur-md text-[var(--text-secondary)] no-print"
+      data-floating-page-controls="true"
+    >
       <button
         type="button"
         onClick={() => scrollBySection('up')}
@@ -127,6 +139,12 @@ export const FloatingPageControls: React.FC<FloatingPageControlsProps> = ({ scro
       </button>
     </div>
   )
+
+  if (typeof document !== 'undefined') {
+    return createPortal(controlsNode, document.body)
+  }
+
+  return controlsNode
 }
 
 export default FloatingPageControls
