@@ -84,8 +84,9 @@ export default function SectionNav({ sections, className = '' }: SectionNavProps
     <nav
       aria-label="On this page"
       style={{ backgroundColor: 'var(--bg-card)' }}
-      className={`sticky top-0 z-20 border-b border-[var(--border)] -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-2 mb-4 shadow-xs relative flex items-center ${className}`}
+      className={`sticky top-0 z-20 border-b border-[var(--border)] -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-2 mb-4 shadow-xs ${className}`}
     >
+      <div className="relative flex items-center w-full">
       {/* Left overflow arrow */}
       {canScrollLeft && (
         <button
@@ -98,10 +99,12 @@ export default function SectionNav({ sections, className = '' }: SectionNavProps
         </button>
       )}
 
+      {/* Replaced undefined scrollbar-none with index.css .no-scrollbar so horizontal scrollbar doesn't appear under pills:
+      <div ref={containerRef} onScroll={checkScroll} className="flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-none text-xs w-full py-0.5"> */}
       <div
         ref={containerRef}
         onScroll={checkScroll}
-        className="flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-none text-xs w-full py-0.5"
+        className="flex items-center gap-2 overflow-x-auto whitespace-nowrap no-scrollbar text-xs w-full py-0.5"
       >
         <span className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-wider mr-1 flex-shrink-0 select-none">
           On this page:
@@ -136,6 +139,7 @@ export default function SectionNav({ sections, className = '' }: SectionNavProps
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
       )}
+      </div>
     </nav>
   )
 }

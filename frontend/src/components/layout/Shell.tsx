@@ -1,7 +1,8 @@
 import { Outlet, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Info } from 'lucide-react'
-import api, { getSnapshots } from '@/api/client'
+import api from '@/api/client'
+import { useSnapshotsSync } from '@/hooks/useSnapshotsSync'
 import Sidebar from './Sidebar'
 import Topbar from './Topbar'
 import CommandPalette from './CommandPalette'
@@ -25,10 +26,13 @@ export default function Shell() {
   const [scrollProgress, setScrollProgress] = useState(0)
   const mainRef = useRef<HTMLElement>(null)
 
+  /* Sync snapshots cache -> appStore on mount/cache hit across routes (e.g. Executive -> Back):
   const { data: fetchedSnapshots = [] } = useQuery({
     queryKey: ['snapshots'],
     queryFn: getSnapshots,
   })
+  */
+  const { data: fetchedSnapshots = [] } = useSnapshotsSync()
 
   const snapshots = storeSnapshots.length > 0 ? storeSnapshots : fetchedSnapshots
   const activeSnapshot = snapshots.find((snap: any) => snap.id === activeSnapshotId) ?? snapshots[0]

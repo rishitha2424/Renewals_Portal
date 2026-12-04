@@ -1,8 +1,9 @@
 import { appBase } from '@/appBase'
 import React, { useState, useMemo, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Printer, Presentation, FileSpreadsheet, Loader2, CheckCircle2, AlertCircle, Calendar, ArrowLeft, ArrowUp, Info } from 'lucide-react'
+import { Printer, Presentation, FileSpreadsheet, Loader2, CheckCircle2, AlertCircle, Calendar, ArrowLeft, Info } from 'lucide-react' // ArrowUp unused after switching to FloatingPageControls
 import {
   getV2OverviewSummary,
   getV2OverviewDeals,
@@ -12,9 +13,10 @@ import {
   getV2BusinessUnitsSummary,
   getV2DelayedSummary,
   getExplorerReconcile,
-  getSnapshots,
+  // getSnapshots,
   downloadReport,
 } from '@/api/client'
+import { useSnapshotsSync } from '@/hooks/useSnapshotsSync'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
 import { showToast } from '@/components/ui/Toast'
@@ -30,6 +32,7 @@ import {
 import SectionNav from '@/components/common/SectionNav'
 import ExcludedTypesNote from '@/components/common/ExcludedTypesNote'
 import NotSubmittedNote from '@/components/common/NotSubmittedNote'
+import FloatingPageControls from '@/components/common/FloatingPageControls'
 import DealListModal from '@/components/common/DealListModal'
 import OpportunityDrawer from '@/components/overview/OpportunityDrawer'
 
@@ -43,7 +46,7 @@ export default function ExecutiveView() {
   const [downloadingFormat, setDownloadingFormat] = useState<'pptx' | 'xlsx' | null>(null)
   const navigate = useNavigate()
   const [scrollProgress, setScrollProgress] = useState(0)
-  const [showScrollTop, setShowScrollTop] = useState(false)
+  // const [showScrollTop, setShowScrollTop] = useState(false)
   const [deltaModal, setDeltaModal] = useState<{ title: string; deals: any[]; deltaGroups?: any } | null>(null)
   const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
 
@@ -71,21 +74,45 @@ export default function ExecutiveView() {
 
   useEffect(() => {
     const onScroll = () => {
+      /* Track whichever root is scrolling (document.body due to html/body overflow-x:hidden, documentElement, or window):
       const totalHeight = document.documentElement.scrollHeight - window.innerHeight
       if (totalHeight > 0) {
         setScrollProgress(Math.min(100, Math.max(0, (window.scrollY / totalHeight) * 100)))
       }
       setShowScrollTop(window.scrollY > 300)
+      */
+      const bodyMax = document.body.scrollHeight - document.body.clientHeight
+      const docMax = document.documentElement.scrollHeight - window.innerHeight
+      const scrollTop = Math.max(
+        window.scrollY || 0,
+        document.body.scrollTop || 0,
+        document.documentElement.scrollTop || 0
+      )
+      const totalHeight = bodyMax > 0 ? bodyMax : docMax
+      if (totalHeight > 0) {
+        setScrollProgress(Math.min(100, Math.max(0, (scrollTop / totalHeight) * 100)))
+      } else {
+        setScrollProgress(0)
+      }
     }
     window.addEventListener('scroll', onScroll, { passive: true })
+    document.body.addEventListener('scroll', onScroll, { passive: true })
+    document.addEventListener('scroll', onScroll, { passive: true })
     onScroll()
-    return () => window.removeEventListener('scroll', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      document.body.removeEventListener('scroll', onScroll)
+      document.removeEventListener('scroll', onScroll)
+    }
   }, [])
 
+  /* Sync snapshots into appStore even when ExecutiveView is opened first in a new tab:
   const { data: fetchedSnapshots = [] } = useQuery({
     queryKey: ['snapshots'],
     queryFn: getSnapshots,
   })
+  */
+  const { data: fetchedSnapshots = [] } = useSnapshotsSync()
 
   const allSnapshots = fetchedSnapshots.length > 0 ? fetchedSnapshots : storeSnapshots
   const activeSnap = allSnapshots.find((s: any) => s.id === activeSnapshotId)
@@ -505,26 +532,25 @@ export default function ExecutiveView() {
         }
       `}</style>
 
-      {/* Scroll Progress Bar (Screen only) */}
-      <div className="fixed top-0 left-0 right-0 h-[3px] bg-slate-200 z-50 no-print">
-        <div
-          className="h-full bg-[#00A3AD] transition-all duration-75"
-          style={{ width: `${scrollProgress}%` }}
-        />
-      </div>
-
-      {/* Floating Quick Scroll to Top (Screen only) */}
-      {showScrollTop && (
-        <button
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="fixed bottom-6 right-6 p-2.5 rounded-full bg-[#12284C] text-white shadow-lg hover:bg-[#00A3AD] transition-all duration-200 z-40 no-print flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
-          title="Scroll to top"
-          id="exec-floating-top-btn"
-        >
-          <ArrowUp size={16} />
-          <span className="hidden sm:inline">Top</span>
-        </button>
+      {/* Scroll Progress Bar (portaled to document.body outside space-y-7 and root zoom so top:0 never overlaps SectionNav) */}
+      {/* <div className="fixed top-0 left-0 right-0 h-[3px] bg-slate-200 z-50 no-print">
+        <div className="h-full bg-[#00A3AD] transition-all duration-75" style={{ width: `${scrollProgress}%` }} />
+      </div> */}
+      {typeof document !== 'undefined' && createPortal(
+        <div className="fixed top-0 left-0 right-0 h-[3px] bg-slate-200/80 z-50 no-print pointer-events-none" id="exec-scroll-progress-bar">
+          <div
+            className="h-full bg-[#00A3AD] transition-all duration-75"
+            style={{ width: `${scrollProgress}%` }}
+          />
+        </div>,
+        document.body
       )}
+
+      {/* Replaced single conditional Top button with full section up/down + Top FloatingPageControls:
+      {showScrollTop && (
+        <button ... id="exec-floating-top-btn">...</button>
+      )} */}
+      <FloatingPageControls />
 
       {/* Action Bar (hidden in print) */}
       <div className="no-print flex flex-wrap items-center justify-between gap-4 pb-6 mb-6 border-b border-slate-200">
@@ -532,7 +558,14 @@ export default function ExecutiveView() {
           <button
             onClick={() => {
               try {
+                /* Use React Router history index so new-tab visits return cleanly to '/' instead of empty/external history:
                 if (window.history.length > 1) {
+                  navigate(-1)
+                } else {
+                  navigate('/')
+                }
+                */
+                if ((window.history.state?.idx ?? 0) > 0) {
                   navigate(-1)
                 } else {
                   navigate('/')
