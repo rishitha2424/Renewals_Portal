@@ -160,6 +160,8 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
     setContactNameInput('')
     setContactEmailInput('')
     setContactPhoneInput('')
+    setContactPositionInput('')
+    setContactDecisionAuthorityInput('')
     setContactScopeInput('opportunity')
     setConfirmDeleteContactId(null)
   }, [oppId])
@@ -265,6 +267,8 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
   const [contactNameInput, setContactNameInput] = useState('')
   const [contactEmailInput, setContactEmailInput] = useState('')
   const [contactPhoneInput, setContactPhoneInput] = useState('')
+  const [contactPositionInput, setContactPositionInput] = useState('')
+  const [contactDecisionAuthorityInput, setContactDecisionAuthorityInput] = useState('')
   const [contactScopeInput, setContactScopeInput] = useState<'opportunity' | 'account'>('opportunity')
   const [isSavingContact, setIsSavingContact] = useState(false)
   const [confirmDeleteContactId, setConfirmDeleteContactId] = useState<string | null>(null)
@@ -274,6 +278,8 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
     setContactNameInput('')
     setContactEmailInput('')
     setContactPhoneInput('')
+    setContactPositionInput('')
+    setContactDecisionAuthorityInput('')
     setContactScopeInput('opportunity')
     setContactFormOpen(true)
   }
@@ -283,6 +289,8 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
     setContactNameInput(c.contact_name || '')
     setContactEmailInput(c.email || '')
     setContactPhoneInput(c.phone || '')
+    setContactPositionInput(c.position || '')
+    setContactDecisionAuthorityInput(c.decision_authority || '')
     setContactScopeInput(c.scope === 'account' ? 'account' : 'opportunity')
     setContactFormOpen(true)
   }
@@ -305,6 +313,8 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
               contact_name: contactNameInput.trim(),
               email: emailTrimmed,
               phone: contactPhoneInput.trim() || null,
+              position: contactPositionInput.trim() || null,
+              decision_authority: contactDecisionAuthorityInput || null,
             }
           : {
               opportunity_id: oppId,
@@ -312,6 +322,8 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
               contact_name: contactNameInput.trim(),
               email: emailTrimmed,
               phone: contactPhoneInput.trim() || null,
+              position: contactPositionInput.trim() || null,
+              decision_authority: contactDecisionAuthorityInput || null,
             }
       if (editingContact) {
         await updateContact(editingContact.id, payload)
@@ -1284,6 +1296,33 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
                             className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-teal-500"
                           />
                         </div>
+                        <div>
+                          <label className="text-[10px] font-semibold uppercase text-[var(--text-muted)] block mb-1">
+                            Position
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={255}
+                            value={contactPositionInput}
+                            onChange={(e) => setContactPositionInput(e.target.value)}
+                            placeholder="e.g. VP Procurement"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-teal-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-semibold uppercase text-[var(--text-muted)] block mb-1">
+                            Decision Authority
+                          </label>
+                          <select
+                            value={contactDecisionAuthorityInput}
+                            onChange={(e) => setContactDecisionAuthorityInput(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-teal-500"
+                          >
+                            <option value="">Blank / Unspecified</option>
+                            <option value="Yes">Yes</option>
+                            <option value="No">No</option>
+                          </select>
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)]">
@@ -1330,14 +1369,30 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
                           className="p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)] flex items-start justify-between gap-2"
                         >
                           <div className="min-w-0 space-y-0.5">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-semibold text-[var(--text-primary)] truncate">
                                 {c.contact_name || 'Primary Contact'}
                               </span>
                               <span className="px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border)] text-[9px] font-semibold uppercase text-[var(--text-muted)]">
                                 {c.scope === 'opportunity' ? 'Opp' : 'Account'}
                               </span>
+                              {c.decision_authority && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${
+                                    c.decision_authority === 'Yes'
+                                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-slate-500/10 border-slate-500/30 text-[var(--text-secondary)]'
+                                  }`}
+                                >
+                                  Decision Authority: {c.decision_authority}
+                                </span>
+                              )}
                             </div>
+                            {c.position && (
+                              <div className="text-[11px] text-[var(--text-secondary)] truncate" title={c.position}>
+                                {c.position}
+                              </div>
+                            )}
                             <a
                               href={`mailto:${c.email}`}
                               className="text-teal-600 dark:text-teal-400 hover:underline flex items-center gap-1 truncate"

@@ -33,7 +33,8 @@ from backend.services.context import UserContext
 log = logging.getLogger(__name__)
 
 CUSTOMER_CONTACT_COLUMN_NAME = "Customer Contact"
-TEMPLATE_COLUMNS = ["Opportunity ID", "Account Name", "Contact Name", "Email", "Phone"]
+# TEMPLATE_COLUMNS = ["Opportunity ID", "Account Name", "Contact Name", "Email", "Phone"]
+TEMPLATE_COLUMNS = ["Opportunity ID", "Account Name", "Contact Name", "Email", "Phone", "Position", "Decision Authority"]
 
 _EMAIL_PATTERN = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 _OPP_ID_PATTERN = re.compile(r"^[A-Za-z0-9]{18}$")
@@ -58,11 +59,32 @@ _HEADER_ALIASES = {
     "phone number": "phone",
     "contact phone": "phone",
     "mobile": "phone",
+    "position": "position",
+    "contact position": "position",
+    "job title": "position",
+    "title": "position",
+    "role": "position",
+    "decision authority": "decision_authority",
+    "decision_authority": "decision_authority",
+    "authority": "decision_authority",
+    "decision maker": "decision_authority",
+    "is decision maker": "decision_authority",
 }
 
 
 class ContactValidationError(ValueError):
     pass
+
+
+def normalize_decision_authority(value: Optional[str]) -> Optional[str]:
+    cleaned = " ".join(str(value or "").strip().split()).lower()
+    if not cleaned:
+        return None
+    if cleaned in ("yes", "y"):
+        return "Yes"
+    if cleaned in ("no", "n"):
+        return "No"
+    raise ContactValidationError("Decision Authority must be 'Yes', 'No', or blank.")
 
 
 def is_valid_email(value: Optional[str]) -> bool:
@@ -124,6 +146,8 @@ def _serialize_contact(c: CustomerContact, is_effective: Optional[bool] = None) 
         "contact_name": c.contact_name or "",
         "email": c.email,
         "phone": c.phone,
+        "position": getattr(c, "position", None),
+        "decision_authority": getattr(c, "decision_authority", None),
         "scope": scope,
         "created_by": c.created_by,
         "updated_by": c.updated_by,
@@ -149,7 +173,9 @@ def _validate_contact_fields(
     contact_name: Optional[str],
     email: Optional[str],
     phone: Optional[str],
-) -> tuple[Optional[str], Optional[str], Optional[str], str, str, Optional[str]]:
+    position: Optional[str] = None,
+    decision_authority: Optional[str] = None,
+) -> tuple[Optional[str], Optional[str], Optional[str], str, str, Optional[str], Optional[str], Optional[str]]:
     opp_clean = (opportunity_id or "").strip() or None
     acct_clean = " ".join((account_name or "").strip().split()) or None
     acct_norm = normalize_account_name(acct_clean)
@@ -157,6 +183,8 @@ def _validate_contact_fields(
     email_clean = (email or "").strip()
     email_norm = normalize_email(email_clean)
     phone_clean = (phone or "").strip() or None
+    pos_clean = " ".join((position or "").strip().split()) or None
+    da_clean = normalize_decision_authority(decision_authority)
 
     if not email_clean:
         raise ContactValidationError("Email is required.")
@@ -166,8 +194,11 @@ def _validate_contact_fields(
         raise ContactValidationError("At least one of Opportunity ID (18 digit) or Account Name is required.")
     if opp_clean and not is_valid_opp_id(opp_clean):
         raise ContactValidationError("Opportunity ID must be an 18-character alphanumeric ID.")
+    if pos_clean and len(pos_clean) > 255:
+        raise ContactValidationError("Position must be 255 characters or fewer.")
 
-    return opp_clean, acct_clean, acct_norm, name_clean, email_clean, phone_clean
+    # return opp_clean, acct_clean, acct_norm, name_clean, email_clean, phone_clean
+    return opp_clean, acct_clean, acct_norm, name_clean, email_clean, phone_clean, pos_clean, da_clean
 
 
 class CustomerContactService:
@@ -335,6 +366,7 @@ class CustomerContactService:
                     CustomerContact.contact_name.ilike(pat),
                     CustomerContact.email.ilike(pat),
                     CustomerContact.phone.ilike(pat),
+                    CustomerContact.position.ilike(pat),
                     CustomerContact.account_name.ilike(pat),
                     CustomerContact.opportunity_id.ilike(pat),
                 )
@@ -388,10 +420,12 @@ class CustomerContactService:
         contact_name: Optional[str] = None,
         email: Optional[str] = None,
         phone: Optional[str] = None,
+        position: Optional[str] = None,
+        decision_authority: Optional[str] = None,
         ip_address: Optional[str] = None,
     ) -> tuple[dict[str, Any], bool]:
-        opp_clean, acct_clean, acct_norm, name_clean, email_clean, phone_clean = _validate_contact_fields(
-            opportunity_id, account_name, contact_name, email, phone
+        opp_clean, acct_clean, acct_norm, name_clean, email_clean, phone_clean, pos_clean, da_clean = _validate_contact_fields(
+            opportunity_id, account_name, contact_name, email, phone, position, decision_authority
         )
         email_norm = normalize_email(email_clean)
         actor = _actor_label(ctx)
@@ -403,6 +437,8 @@ class CustomerContactService:
             existing.email = email_clean
             existing.email_norm = email_norm
             existing.phone = phone_clean
+            existing.position = pos_clean
+            existing.decision_authority = da_clean
             if acct_clean:
                 existing.account_name = acct_clean
                 existing.account_name_norm = acct_norm
@@ -436,6 +472,8 @@ class CustomerContactService:
             email=email_clean,
             email_norm=email_norm,
             phone=phone_clean,
+            position=pos_clean,
+            decision_authority=da_clean,
             created_by=actor,
             updated_by=actor,
             created_at=now,
@@ -470,6 +508,8 @@ class CustomerContactService:
         contact_name: Optional[str] = None,
         email: Optional[str] = None,
         phone: Optional[str] = None,
+        position: Optional[str] = None,
+        decision_authority: Optional[str] = None,
         ip_address: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
         rec = self.db.query(CustomerContact).filter(CustomerContact.id == contact_id).first()
@@ -481,9 +521,11 @@ class CustomerContactService:
         target_name = contact_name if contact_name is not None else rec.contact_name
         target_email = email if email is not None else rec.email
         target_phone = phone if phone is not None else rec.phone
+        target_pos = position if position is not None else rec.position
+        target_da = decision_authority if decision_authority is not None else rec.decision_authority
 
-        opp_clean, acct_clean, acct_norm, name_clean, email_clean, phone_clean = _validate_contact_fields(
-            target_opp, target_acct, target_name, target_email, target_phone
+        opp_clean, acct_clean, acct_norm, name_clean, email_clean, phone_clean, pos_clean, da_clean = _validate_contact_fields(
+            target_opp, target_acct, target_name, target_email, target_phone, target_pos, target_da
         )
         email_norm = normalize_email(email_clean)
 
@@ -500,6 +542,8 @@ class CustomerContactService:
         rec.email = email_clean
         rec.email_norm = email_norm
         rec.phone = phone_clean
+        rec.position = pos_clean
+        rec.decision_authority = da_clean
         rec.updated_by = actor
         rec.updated_at = datetime.now(timezone.utc)
         self.db.commit()
@@ -574,10 +618,13 @@ class CustomerContactService:
             cell.font = white_bold
 
         # Sample rows showing both opportunity-linked and account-linked contacts
-        ws.append(["006Qp00000as0WCIAY", "Example Account Inc.", "Jane Doe", "jane.doe@example.com", "+1-555-0101"])
-        ws.append(["", "Example Account Inc.", "John Smith", "john.smith@example.com", ""])
+        # ws.append(["006Qp00000as0WCIAY", "Example Account Inc.", "Jane Doe", "jane.doe@example.com", "+1-555-0101"])
+        # ws.append(["", "Example Account Inc.", "John Smith", "john.smith@example.com", ""])
+        ws.append(["006Qp00000as0WCIAY", "Example Account Inc.", "Jane Doe", "jane.doe@example.com", "+1-555-0101", "VP Procurement", "Yes"])
+        ws.append(["", "Example Account Inc.", "John Smith", "john.smith@example.com", "", "Technical Manager", "No"])
 
-        widths = [24, 28, 24, 30, 18]
+        # widths = [24, 28, 24, 30, 18]
+        widths = [24, 28, 24, 30, 18, 26, 20]
         for idx, w in enumerate(widths, start=1):
             col_letter = openpyxl.utils.get_column_letter(idx)
             ws.column_dimensions[col_letter].width = w
@@ -589,6 +636,8 @@ class CustomerContactService:
         guide.append(["Contact Name", "Optional", "Customer contact full name."])
         guide.append(["Email", "Required", "Valid email address. Upsert key is (Opportunity ID or Account Name, Email)."])
         guide.append(["Phone", "Optional", "Optional phone number."])
+        guide.append(["Position", "Optional", "Optional job title or role (up to 255 characters)."])
+        guide.append(["Decision Authority", "Optional", "Optional: Yes, No, or leave blank."])
         guide.column_dimensions["A"].width = 20
         guide.column_dimensions["B"].width = 14
         guide.column_dimensions["C"].width = 80
@@ -648,6 +697,8 @@ class CustomerContactService:
                 snapshot = {
                     "contact_name": c.contact_name or "",
                     "phone": c.phone or "",
+                    "position": c.position or "",
+                    "decision_authority": c.decision_authority or "",
                     "account_name": c.account_name or "",
                     "email": c.email,
                 }
@@ -670,14 +721,16 @@ class CustomerContactService:
             name_raw = _get_cell(row_tuple, "contact_name")
             email_raw = _get_cell(row_tuple, "email")
             phone_raw = _get_cell(row_tuple, "phone")
+            pos_raw = _get_cell(row_tuple, "position")
+            da_raw = _get_cell(row_tuple, "decision_authority")
 
-            if not any([opp_raw, acct_raw, name_raw, email_raw, phone_raw]):
+            if not any([opp_raw, acct_raw, name_raw, email_raw, phone_raw, pos_raw, da_raw]):
                 continue
             total_rows += 1
 
             try:
-                opp_clean, acct_clean, acct_norm, name_clean, email_clean, phone_clean = _validate_contact_fields(
-                    opp_raw, acct_raw, name_raw, email_raw, phone_raw
+                opp_clean, acct_clean, acct_norm, name_clean, email_clean, phone_clean, pos_clean, da_clean = _validate_contact_fields(
+                    opp_raw, acct_raw, name_raw, email_raw, phone_raw, pos_raw, da_raw
                 )
             except ContactValidationError as exc:
                 error_rows.append({
@@ -687,6 +740,8 @@ class CustomerContactService:
                     "contact_name": name_raw,
                     "email": email_raw,
                     "phone": phone_raw,
+                    "position": pos_raw,
+                    "decision_authority": da_raw,
                     "error": str(exc),
                 })
                 continue
@@ -699,6 +754,8 @@ class CustomerContactService:
                 changed = (
                     prev["contact_name"] != name_clean
                     or (prev["phone"] or "") != (phone_clean or "")
+                    or (prev["position"] or "") != (pos_clean or "")
+                    or (prev["decision_authority"] or "") != (da_clean or "")
                     or (acct_clean is not None and (prev["account_name"] or "") != acct_clean)
                 )
                 if changed:
@@ -706,6 +763,8 @@ class CustomerContactService:
                     seen_in_file[scope_key] = {
                         "contact_name": name_clean,
                         "phone": phone_clean or "",
+                        "position": pos_clean or "",
+                        "decision_authority": da_clean or "",
                         "account_name": acct_clean or "",
                     }
                     action = "updated"
@@ -725,6 +784,8 @@ class CustomerContactService:
                     changed = (
                         existing_snap["contact_name"] != name_clean
                         or existing_snap["phone"] != (phone_clean or "")
+                        or existing_snap["position"] != (pos_clean or "")
+                        or existing_snap["decision_authority"] != (da_clean or "")
                         or (acct_clean is not None and existing_snap["account_name"] != acct_clean)
                     )
                     if changed:
@@ -736,6 +797,8 @@ class CustomerContactService:
                 seen_in_file[scope_key] = {
                     "contact_name": name_clean,
                     "phone": phone_clean or "",
+                    "position": pos_clean or "",
+                    "decision_authority": da_clean or "",
                     "account_name": acct_clean or "",
                 }
 
@@ -749,6 +812,8 @@ class CustomerContactService:
                 "email": email_clean,
                 "email_norm": email_norm,
                 "phone": phone_clean,
+                "position": pos_clean,
+                "decision_authority": da_clean,
             })
 
         wb.close()
@@ -782,6 +847,8 @@ class CustomerContactService:
                     "contact_name": r["contact_name"],
                     "email": r["email"],
                     "phone": r["phone"],
+                    "position": r["position"],
+                    "decision_authority": r["decision_authority"],
                 }
                 for r in parsed["valid_rows"][:50]
             ],
@@ -811,6 +878,8 @@ class CustomerContactService:
                     existing.email = row["email"]
                     existing.email_norm = row["email_norm"]
                     existing.phone = row["phone"]
+                    existing.position = row["position"]
+                    existing.decision_authority = row["decision_authority"]
                     if row["account_name"]:
                         existing.account_name = row["account_name"]
                         existing.account_name_norm = row["account_name_norm"]
@@ -825,6 +894,8 @@ class CustomerContactService:
                     email=row["email"],
                     email_norm=row["email_norm"],
                     phone=row["phone"],
+                    position=row["position"],
+                    decision_authority=row["decision_authority"],
                     created_by=actor,
                     updated_by=actor,
                     created_at=now,
@@ -906,3 +977,202 @@ class CustomerContactService:
             }
             for r in rows
         ]
+
+    def get_internal_contacts_for_account(
+        self,
+        account_name: str,
+        ip_address: Optional[str] = None,
+    ) -> dict[str, Any]:
+        acct_clean = " ".join((account_name or "").strip().split())
+        acct_norm = normalize_account_name(acct_clean)
+        if not acct_norm:
+            raise ContactValidationError("account_name is required.")
+
+        acct_contacts = (
+            self.db.query(CustomerContact)
+            .filter(
+                CustomerContact.opportunity_id.is_(None),
+                CustomerContact.account_name_norm == acct_norm,
+            )
+            .order_by(CustomerContact.created_at.asc(), CustomerContact.contact_name.asc())
+            .all()
+        )
+
+        opp_bu_map: dict[str, Optional[str]] = {}
+        matched_acct_display: Optional[str] = None
+        active_snap = (
+            self.db.query(UploadSnapshot)
+            .filter(UploadSnapshot.is_active_today == True)
+            .first()
+        )
+        if active_snap:
+            active_opps = (
+                self.db.query(Opportunity)
+                .filter(
+                    Opportunity.snapshot_id == active_snap.id,
+                    Opportunity.is_deleted_or_lost == False,
+                    Opportunity.account_name.is_not(None),
+                )
+                .all()
+            )
+            for opp in active_opps:
+                if normalize_account_name(opp.account_name) == acct_norm:
+                    if matched_acct_display is None and opp.account_name:
+                        matched_acct_display = opp.account_name.strip()
+                    bu_val = " ".join(
+                        (opp.business_unit_raw or opp.business_unit_primary or "").strip().split()
+                    ) or None
+                    if opp.opportunity_id_18:
+                        opp_bu_map[opp.opportunity_id_18] = bu_val
+
+        opp_contacts: list[CustomerContact] = []
+        if opp_bu_map:
+            opp_contacts = (
+                self.db.query(CustomerContact)
+                .filter(CustomerContact.opportunity_id.in_(list(opp_bu_map.keys())))
+                .order_by(CustomerContact.created_at.asc(), CustomerContact.contact_name.asc())
+                .all()
+            )
+
+        if matched_acct_display is None and acct_contacts:
+            matched_acct_display = acct_contacts[0].account_name
+        display_name = matched_acct_display or acct_clean
+
+        def _internal_item(c: CustomerContact, scope_label: str, bu_val: Optional[str]) -> dict[str, Any]:
+            return {
+                "contact_name": c.contact_name or "",
+                "position": c.position,
+                "decision_authority": c.decision_authority,
+                "email": c.email,
+                "phone": c.phone,
+                "scope": scope_label,
+                "business_unit": bu_val,
+                "updated_at": c.updated_at.isoformat() if c.updated_at else None,
+            }
+
+        contacts_out = [_internal_item(c, "account", None) for c in acct_contacts] + [
+            _internal_item(c, "opportunity", opp_bu_map.get(c.opportunity_id or ""))
+            for c in opp_contacts
+        ]
+
+        log.info(
+            "Internal contacts lookup completed: account=%s count=%d",
+            acct_norm,
+            len(contacts_out),
+        )
+        log_audit_event(
+            self.db,
+            event_type="internal_contacts_read",
+            user_id="internal_service",
+            user_email=None,
+            ip_address=ip_address,
+            details={
+                "account_name": display_name,
+                "count": len(contacts_out),
+                "account_count": len(acct_contacts),
+                "opportunity_count": len(opp_contacts),
+                "contact_emails_masked": [mask_email(item["email"]) for item in contacts_out],
+            },
+        )
+
+        return {
+            "account_name": display_name,
+            "account_name_norm": acct_norm,
+            "count": len(contacts_out),
+            "contacts": contacts_out,
+        }
+
+    def get_internal_contact_accounts(
+        self,
+        ip_address: Optional[str] = None,
+    ) -> dict[str, Any]:
+        account_stats: dict[str, dict[str, Any]] = {}
+
+        acct_rows = (
+            self.db.query(CustomerContact)
+            .filter(
+                CustomerContact.opportunity_id.is_(None),
+                CustomerContact.account_name_norm.is_not(None),
+            )
+            .all()
+        )
+        for c in acct_rows:
+            norm = c.account_name_norm
+            if not norm:
+                continue
+            entry = account_stats.setdefault(
+                norm,
+                {
+                    "account_name": (c.account_name or norm).strip(),
+                    "contact_count": 0,
+                    "account_contact_count": 0,
+                    "opportunity_contact_count": 0,
+                },
+            )
+            entry["account_contact_count"] += 1
+            entry["contact_count"] += 1
+
+        opp_rows = (
+            self.db.query(CustomerContact)
+            .filter(CustomerContact.opportunity_id.is_not(None))
+            .all()
+        )
+        if opp_rows:
+            active_snap = (
+                self.db.query(UploadSnapshot)
+                .filter(UploadSnapshot.is_active_today == True)
+                .first()
+            )
+            if active_snap:
+                opp_ids = list({c.opportunity_id for c in opp_rows if c.opportunity_id})
+                active_opps = (
+                    self.db.query(Opportunity.opportunity_id_18, Opportunity.account_name)
+                    .filter(
+                        Opportunity.snapshot_id == active_snap.id,
+                        Opportunity.is_deleted_or_lost == False,
+                        Opportunity.opportunity_id_18.in_(opp_ids),
+                        Opportunity.account_name.is_not(None),
+                    )
+                    .all()
+                )
+                opp_acct_map = {oid: acct for oid, acct in active_opps if oid and acct}
+                for c in opp_rows:
+                    raw_acct = opp_acct_map.get(c.opportunity_id or "")
+                    norm = normalize_account_name(raw_acct)
+                    if not norm:
+                        continue
+                    clean_acct = " ".join((raw_acct or "").strip().split())
+                    entry = account_stats.setdefault(
+                        norm,
+                        {
+                            "account_name": clean_acct,
+                            "contact_count": 0,
+                            "account_contact_count": 0,
+                            "opportunity_contact_count": 0,
+                        },
+                    )
+                    if clean_acct:
+                        entry["account_name"] = clean_acct
+                    entry["opportunity_contact_count"] += 1
+                    entry["contact_count"] += 1
+
+        accounts_out = sorted(account_stats.values(), key=lambda x: x["account_name"].lower())
+        total_contacts = sum(a["contact_count"] for a in accounts_out)
+
+        log.info("Internal contact accounts lookup completed: accounts=%d", len(accounts_out))
+        log_audit_event(
+            self.db,
+            event_type="internal_contact_accounts_read",
+            user_id="internal_service",
+            user_email=None,
+            ip_address=ip_address,
+            details={
+                "account_count": len(accounts_out),
+                "total_contacts": total_contacts,
+            },
+        )
+
+        return {
+            "count": len(accounts_out),
+            "accounts": accounts_out,
+        }

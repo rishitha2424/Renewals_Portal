@@ -27,6 +27,7 @@ from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from backend.config import settings
 from backend.database import Base, get_db
 from backend.main import app
 from backend.models.user import AuditLog
@@ -187,9 +188,19 @@ def test_alembic_migration_up_down_idempotent_and_schema_check(tmp_path, monkeyp
     insp = inspect(eng)
     assert insp.has_table("customer_contacts")
     assert insp.has_table("customer_contact_uploads")
+    col_names = {c["name"] for c in insp.get_columns("customer_contacts")}
+    assert {"position", "decision_authority"}.issubset(col_names)
 
     # Idempotency: running upgrade head again succeeds cleanly
     command.upgrade(cfg, "head")
+
+    # Downgrade 0016 -> 0015 removes only position and decision_authority cleanly
+    command.downgrade(cfg, "0015_customer_contacts")
+    insp_after_15 = inspect(create_engine(db_url))
+    assert insp_after_15.has_table("customer_contacts")
+    cols_after_15 = {c["name"] for c in insp_after_15.get_columns("customer_contacts")}
+    assert "position" not in cols_after_15
+    assert "decision_authority" not in cols_after_15
 
     # Downgrade 0015 -> 0014 removes contact tables cleanly
     command.downgrade(cfg, "0014_sso_identity_binding")
@@ -488,5 +499,347 @@ def test_explorer_optional_column_scoping_and_export(isolated_db):
         df_xlsx = pd.read_excel(io.BytesIO(dl_xlsx.content))
         assert "Customer Contact" in df_xlsx.columns
         assert len(df_xlsx) == 2
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_position_and_decision_authority_crud_and_excel(isolated_db):
+    db = isolated_db
+    admin_ctx = UserContext(role="admin", roles=["admin"], user_id="admin-1", display_name="Admin Ops")
+    try:
+        client = _client_for_context(db, admin_ctx)
+        assert TEMPLATE_COLUMNS == [
+            "Opportunity ID",
+            "Account Name",
+            "Contact Name",
+            "Email",
+            "Phone",
+            "Position",
+            "Decision Authority",
+        ]
+
+        # Reject invalid decision_authority and oversized position
+        bad_da = client.post("/api/contacts", json={
+            "opportunity_id": OPP_KAM1,
+            "contact_name": "Bad DA",
+            "email": "badda@telcoalpha.com",
+            "decision_authority": "Maybe",
+        })
+        assert bad_da.status_code == 400
+
+        too_long_pos = client.post("/api/contacts", json={
+            "opportunity_id": OPP_KAM1,
+            "contact_name": "Long Pos",
+            "email": "longpos@telcoalpha.com",
+            "position": "X" * 256,
+        })
+        assert too_long_pos.status_code == 400
+
+        # Create with case-normalized decision_authority and position
+        c_res = client.post("/api/contacts", json={
+            "opportunity_id": OPP_KAM1,
+            "contact_name": "Jane Exec",
+            "email": "jane.exec@telcoalpha.com",
+            "phone": "+1-555-7777",
+            "position": "  VP   Procurement ",
+            "decision_authority": "yes",
+        })
+        assert c_res.status_code == 200
+        item = c_res.json()["item"]
+        assert item["position"] == "VP Procurement"
+        assert item["decision_authority"] == "Yes"
+
+        # Update to No, then clear to blank (None)
+        u1 = client.put(f"/api/contacts/{item['id']}", json={
+            "position": "SVP Sourcing",
+            "decision_authority": "no",
+        })
+        assert u1.status_code == 200
+        assert u1.json()["item"]["position"] == "SVP Sourcing"
+        assert u1.json()["item"]["decision_authority"] == "No"
+
+        u2 = client.put(f"/api/contacts/{item['id']}", json={
+            "position": None,
+            "decision_authority": "",
+        })
+        assert u2.status_code == 200
+        assert u2.json()["item"]["position"] is None
+        assert u2.json()["item"]["decision_authority"] is None
+
+        # Excel upload with header aliases, error row validation, preview & update detection
+        xlsx1 = _xlsx_bytes([
+            ["Opportunity ID", "Account Name", "Contact Name", "Email", "Phone", "Job Title", "Authority"],
+            [OPP_KAM1, "Telco Alpha", "Jane Exec", "jane.exec@telcoalpha.com", "+1-555-7777", "Chief Buyer", "Yes"],
+            ["", "Telco Beta", "Beta Contact", "beta@telcobeta.com", "", "Director", ""],
+            ["", "Telco Beta", "Bad Row", "badrow@telcobeta.com", "", "Manager", "Unknown"],
+        ])
+        prev = client.post(
+            "/api/contacts/upload/preview",
+            files={"file": ("pos_da.xlsx", xlsx1, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={"replace_all": "false"},
+        )
+        assert prev.status_code == 200
+        pdata = prev.json()
+        assert pdata["new_count"] == 1
+        assert pdata["updated_count"] == 1
+        assert pdata["error_count"] == 1
+        assert pdata["error_rows"][0]["decision_authority"] == "Unknown"
+
+        comm = client.post(
+            "/api/contacts/upload/commit",
+            files={"file": ("pos_da.xlsx", xlsx1, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={"replace_all": "false"},
+        )
+        assert comm.status_code == 200
+        assert comm.json()["upload"]["new_count"] == 1
+        assert comm.json()["upload"]["updated_count"] == 1
+
+        opp_contacts = client.get(f"/api/contacts/opportunity/{OPP_KAM1}").json()["effective_contacts"]
+        jane = next(c for c in opp_contacts if c["email"] == "jane.exec@telcoalpha.com")
+        assert jane["position"] == "Chief Buyer"
+        assert jane["decision_authority"] == "Yes"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_internal_contacts_endpoints_security_and_scoping(isolated_db, monkeypatch, caplog):
+    db = isolated_db
+
+    # Populate Business Units on active snapshot opportunities + add an inactive historical snapshot opp & deleted opp
+    opp1 = db.query(Opportunity).filter(Opportunity.opportunity_id_18 == OPP_KAM1).first()
+    opp1.business_unit_raw = "Risk"
+    opp1.business_unit_primary = "Risk"
+
+    opp2 = db.query(Opportunity).filter(Opportunity.opportunity_id_18 == OPP_KAM2).first()
+    opp2.business_unit_raw = "Roaming; Security"
+    opp2.business_unit_primary = "Roaming"
+
+    old_snap = UploadSnapshot(
+        id="snap-old-inactive",
+        label="Oct 1 Old",
+        snapshot_date=date(2026, 10, 1),
+        is_active_today=False,
+        row_count=1,
+        active_row_count=1,
+        column_order=["Opportunity ID 18 Digit"],
+    )
+    db.add(old_snap)
+    db.flush()
+    old_only_opp_id = "006Qp00000as0WZIAY"
+    deleted_opp_id = "006Qp00000as0WYIAY"
+    db.add_all([
+        Opportunity(
+            snapshot_id=old_snap.id,
+            opportunity_id_18=old_only_opp_id,
+            opportunity_name="Old Snapshot Opp",
+            account_name="Telco Alpha",
+            business_unit_raw="Testing",
+            business_unit_primary="Testing",
+            is_deleted_or_lost=False,
+            is_reconciliation_entry=False,
+        ),
+        Opportunity(
+            snapshot_id="snap-contacts-1",
+            opportunity_id_18=deleted_opp_id,
+            opportunity_name="Deleted Opp",
+            account_name="Telco Alpha",
+            business_unit_raw="Testing",
+            business_unit_primary="Testing",
+            is_deleted_or_lost=True,
+            is_reconciliation_entry=False,
+        ),
+    ])
+    db.add_all([
+        CustomerContact(
+            opportunity_id=None,
+            account_name="Telco Alpha",
+            account_name_norm="telco alpha",
+            contact_name="Acct Exec",
+            email="acct.exec@telcoalpha.com",
+            email_norm="acct.exec@telcoalpha.com",
+            phone="+1-555-0001",
+            position="VP Strategy",
+            decision_authority="Yes",
+        ),
+        CustomerContact(
+            opportunity_id=OPP_KAM1,
+            account_name="Telco Alpha",
+            account_name_norm="telco alpha",
+            contact_name="Deal Lead 1",
+            email="deal1@telcoalpha.com",
+            email_norm="deal1@telcoalpha.com",
+            phone="+1-555-0002",
+            position="Risk Director",
+            decision_authority="No",
+        ),
+        CustomerContact(
+            opportunity_id=OPP_KAM2,
+            account_name=None,
+            account_name_norm=None,
+            contact_name="Deal Lead 2",
+            email="deal2@telcoalpha.com",
+            email_norm="deal2@telcoalpha.com",
+            phone=None,
+            position="Network Head",
+            decision_authority="Yes",
+        ),
+        CustomerContact(
+            opportunity_id=old_only_opp_id,
+            account_name="Telco Alpha",
+            account_name_norm="telco alpha",
+            contact_name="Stale Contact",
+            email="stale@telcoalpha.com",
+            email_norm="stale@telcoalpha.com",
+        ),
+        CustomerContact(
+            opportunity_id=deleted_opp_id,
+            account_name="Telco Alpha",
+            account_name_norm="telco alpha",
+            contact_name="Deleted Deal Contact",
+            email="deleted@telcoalpha.com",
+            email_norm="deleted@telcoalpha.com",
+        ),
+        CustomerContact(
+            opportunity_id=None,
+            account_name="Beta Telecom",
+            account_name_norm="beta telecom",
+            contact_name="Beta Lead",
+            email="beta.lead@betatelecom.com",
+            email_norm="beta.lead@betatelecom.com",
+        ),
+    ])
+    db.commit()
+
+    def _override_db():
+        try:
+            yield db
+        finally:
+            pass
+
+    app.dependency_overrides[get_db] = _override_db
+    service_secret = "unit-test-internal-service-secret-xyz"
+    try:
+        local_client = TestClient(app, client=("127.0.0.1", 50000))
+        ipv6_client = TestClient(app, client=("::1", 50000))
+        remote_client = TestClient(app, client=("10.0.0.25", 50000))
+
+        # 1. Empty config -> 503 fail closed
+        monkeypatch.setattr(settings, "INTERNAL_SERVICE_TOKEN", "")
+        r_unconf = local_client.get("/internal/contacts", params={"account_name": "Telco Alpha"}, headers={"X-Service-Token": "anything"})
+        assert r_unconf.status_code == 503
+        assert local_client.get("/internal/contact-accounts", headers={"X-Service-Token": "anything"}).status_code == 503
+
+        # Configure service token for remaining tests
+        monkeypatch.setattr(settings, "INTERNAL_SERVICE_TOKEN", service_secret)
+
+        # 2. Missing token -> 401
+        assert local_client.get("/internal/contacts", params={"account_name": "Telco Alpha"}).status_code == 401
+        assert local_client.get("/internal/contact-accounts").status_code == 401
+
+        # 3. Wrong token -> 401
+        assert local_client.get("/internal/contacts", params={"account_name": "Telco Alpha"}, headers={"X-Service-Token": "wrong-token"}).status_code == 401
+        assert local_client.get("/internal/contact-accounts", headers={"X-Service-Token": "wrong-token"}).status_code == 401
+
+        # 4. Forwarded headers rejected (403) even from 127.0.0.1 with valid token
+        for hdr_name, hdr_val in [
+            ("X-Forwarded-For", "127.0.0.1"),
+            ("X-Real-IP", "127.0.0.1"),
+            ("Forwarded", "for=127.0.0.1"),
+        ]:
+            res_fwd = local_client.get(
+                "/internal/contacts",
+                params={"account_name": "Telco Alpha"},
+                headers={"X-Service-Token": service_secret, hdr_name: hdr_val},
+            )
+            assert res_fwd.status_code == 403
+            res_fwd_accts = local_client.get(
+                "/internal/contact-accounts",
+                headers={"X-Service-Token": service_secret, hdr_name: hdr_val},
+            )
+            assert res_fwd_accts.status_code == 403
+
+        # 5. Non-loopback client IP rejected (403)
+        res_remote = remote_client.get(
+            "/internal/contacts",
+            params={"account_name": "Telco Alpha"},
+            headers={"X-Service-Token": service_secret},
+        )
+        assert res_remote.status_code == 403
+
+        # 6. Correct result via 127.0.0.1 and ::1 (no session token/cookie needed)
+        with caplog.at_level(logging.DEBUG):
+            r_ok = local_client.get(
+                "/internal/contacts",
+                params={"account_name": "  TELCO   alpha "},
+                headers={"X-Service-Token": service_secret},
+            )
+            assert r_ok.status_code == 200
+            payload = r_ok.json()
+            assert payload["count"] == 3
+            assert len(payload["contacts"]) == 3
+
+            expected_keys = {
+                "contact_name",
+                "position",
+                "decision_authority",
+                "email",
+                "phone",
+                "scope",
+                "business_unit",
+                "updated_at",
+            }
+            for item in payload["contacts"]:
+                assert set(item.keys()) == expected_keys
+
+            by_email = {c["email"]: c for c in payload["contacts"]}
+            assert by_email["acct.exec@telcoalpha.com"]["scope"] == "account"
+            assert by_email["acct.exec@telcoalpha.com"]["business_unit"] is None
+            assert by_email["acct.exec@telcoalpha.com"]["position"] == "VP Strategy"
+            assert by_email["acct.exec@telcoalpha.com"]["decision_authority"] == "Yes"
+
+            assert by_email["deal1@telcoalpha.com"]["scope"] == "opportunity"
+            assert by_email["deal1@telcoalpha.com"]["business_unit"] == "Risk"
+            assert by_email["deal2@telcoalpha.com"]["scope"] == "opportunity"
+            assert by_email["deal2@telcoalpha.com"]["business_unit"] == "Roaming; Security"
+
+            # Inactive/deleted opp contacts excluded
+            assert "stale@telcoalpha.com" not in by_email
+            assert "deleted@telcoalpha.com" not in by_email
+
+            # IPv6 loopback ::1 also succeeds
+            r_v6 = ipv6_client.get(
+                "/internal/contact-accounts",
+                headers={"X-Service-Token": service_secret},
+            )
+            assert r_v6.status_code == 200
+            accts_data = r_v6.json()
+            assert accts_data["count"] == 2
+            acct_map = {a["account_name"]: a for a in accts_data["accounts"]}
+            assert acct_map["Telco Alpha"]["contact_count"] == 3
+            assert acct_map["Telco Alpha"]["account_contact_count"] == 1
+            assert acct_map["Telco Alpha"]["opportunity_contact_count"] == 2
+            assert acct_map["Beta Telecom"]["contact_count"] == 1
+            assert set(acct_map["Telco Alpha"].keys()) == {
+                "account_name",
+                "contact_count",
+                "account_contact_count",
+                "opportunity_contact_count",
+            }
+
+        # Never log raw emails or token in application logs or AuditLog
+        assert "acct.exec@telcoalpha.com" not in caplog.text
+        assert "deal1@telcoalpha.com" not in caplog.text
+        assert "deal2@telcoalpha.com" not in caplog.text
+        assert service_secret not in caplog.text
+
+        audits = db.query(AuditLog).filter(AuditLog.event_type.in_(["internal_contacts_read", "internal_contact_accounts_read"])).all()
+        assert len(audits) == 2
+        audit_blob = " ".join(a.details or "" for a in audits)
+        assert "acct.exec@telcoalpha.com" not in audit_blob
+        assert "deal1@telcoalpha.com" not in audit_blob
+        assert "deal2@telcoalpha.com" not in audit_blob
+        assert service_secret not in audit_blob
+        assert "contact_emails_masked" in audit_blob
+        assert db.query(CustomerContact).count() == 6  # Strictly read-only on customer_contacts
     finally:
         app.dependency_overrides.clear()

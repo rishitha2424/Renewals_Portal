@@ -1687,6 +1687,8 @@ export interface CustomerContact {
   contact_name: string
   email: string
   phone: string | null
+  position?: string | null
+  decision_authority?: 'Yes' | 'No' | string | null
   scope: 'opportunity' | 'account'
   is_effective?: boolean
   created_by: string | null
@@ -1712,6 +1714,8 @@ export interface ContactUploadErrorRow {
   contact_name: string
   email: string
   phone: string
+  position?: string
+  decision_authority?: string
   error: string
 }
 
@@ -1723,6 +1727,8 @@ export interface ContactUploadPreviewRow {
   contact_name: string
   email: string
   phone: string | null
+  position?: string | null
+  decision_authority?: string | null
 }
 
 export interface ContactUploadPreview {
@@ -1775,6 +1781,8 @@ export const createOrUpsertContact = async (payload: {
   contact_name?: string
   email: string
   phone?: string | null
+  position?: string | null
+  decision_authority?: string | null
 }): Promise<{ item: CustomerContact; created: boolean }> => {
   const res = await api.post('/contacts', payload)
   return res.data
@@ -1788,6 +1796,8 @@ export const updateContact = async (
     contact_name?: string
     email: string
     phone?: string | null
+    position?: string | null
+    decision_authority?: string | null
   }
 ): Promise<{ item: CustomerContact }> => {
   const res = await api.put(`/contacts/${encodeURIComponent(contactId)}`, payload)

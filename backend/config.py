@@ -161,6 +161,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     ADMIN_PASSWORD: str = ""
     ADMIN_SECRET_KEY: str = ""
+    INTERNAL_SERVICE_TOKEN: str = ""
     OWNER_EMAIL: Optional[str] = None
     OWNER_NAME: Optional[str] = None
     COOKIE_SECURE: Optional[bool] = None

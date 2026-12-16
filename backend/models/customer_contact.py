@@ -37,6 +37,8 @@ class CustomerContact(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     email_norm: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    position: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    decision_authority: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     created_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     updated_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
