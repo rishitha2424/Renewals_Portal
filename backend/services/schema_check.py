@@ -85,6 +85,8 @@ REQUIRED_TABLES: dict[str, set[str]] = {
         "email",
         "email_norm",
         "phone",
+        "position",
+        "decision_authority",
         "created_by",
         "updated_by",
         "created_at",

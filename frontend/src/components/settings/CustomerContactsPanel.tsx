@@ -47,6 +47,8 @@ export default function CustomerContactsPanel() {
   const [contactNameInput, setContactNameInput] = useState('')
   const [emailInput, setEmailInput] = useState('')
   const [phoneInput, setPhoneInput] = useState('')
+  const [positionInput, setPositionInput] = useState('')
+  const [decisionAuthorityInput, setDecisionAuthorityInput] = useState('')
   const [savingManual, setSavingManual] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
@@ -86,6 +88,8 @@ export default function CustomerContactsPanel() {
     setContactNameInput('')
     setEmailInput('')
     setPhoneInput('')
+    setPositionInput('')
+    setDecisionAuthorityInput('')
     setFormOpen(true)
   }
 
@@ -97,6 +101,8 @@ export default function CustomerContactsPanel() {
     setContactNameInput(c.contact_name || '')
     setEmailInput(c.email || '')
     setPhoneInput(c.phone || '')
+    setPositionInput(c.position || '')
+    setDecisionAuthorityInput(c.decision_authority || '')
     setFormOpen(true)
   }
 
@@ -113,6 +119,8 @@ export default function CustomerContactsPanel() {
               contact_name: contactNameInput.trim(),
               email: emailInput.trim(),
               phone: phoneInput.trim() || null,
+              position: positionInput.trim() || null,
+              decision_authority: decisionAuthorityInput || null,
             }
           : {
               opportunity_id: null,
@@ -120,6 +128,8 @@ export default function CustomerContactsPanel() {
               contact_name: contactNameInput.trim(),
               email: emailInput.trim(),
               phone: phoneInput.trim() || null,
+              position: positionInput.trim() || null,
+              decision_authority: decisionAuthorityInput || null,
             }
       if (editing) {
         await updateContact(editing.id, payload)
@@ -267,7 +277,8 @@ export default function CustomerContactsPanel() {
               <FileSpreadsheet className="w-4 h-4 text-[var(--brand-teal)]" />
               <span className="text-xs font-bold text-[var(--text-primary)]">Bulk Upload (.xlsx)</span>
               <span className="text-[11px] text-[var(--text-muted)]">
-                Columns: Opportunity ID, Account Name, Contact Name, Email, Phone
+                {/* Columns: Opportunity ID, Account Name, Contact Name, Email, Phone */}
+                Columns: Opportunity ID, Account Name, Contact Name, Email, Phone, Position, Decision Authority
               </span>
             </div>
             <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
@@ -489,6 +500,33 @@ export default function CustomerContactsPanel() {
                   className="w-full h-9 px-2.5 rounded-md border border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-primary)]"
                 />
               </div>
+              <div>
+                <label className="text-[10px] font-semibold uppercase text-[var(--text-muted)] block mb-1">
+                  Position
+                </label>
+                <input
+                  type="text"
+                  maxLength={255}
+                  value={positionInput}
+                  onChange={(e) => setPositionInput(e.target.value)}
+                  placeholder="VP Procurement"
+                  className="w-full h-9 px-2.5 rounded-md border border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold uppercase text-[var(--text-muted)] block mb-1">
+                  Decision Authority
+                </label>
+                <select
+                  value={decisionAuthorityInput}
+                  onChange={(e) => setDecisionAuthorityInput(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-md border border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-primary)]"
+                >
+                  <option value="">Blank / Unspecified</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No">No</option>
+                </select>
+              </div>
             </div>
             <div className="flex justify-end">
               <button
@@ -542,6 +580,8 @@ export default function CustomerContactsPanel() {
                   <th className="px-3 py-2">Scope</th>
                   <th className="px-3 py-2">Opportunity / Account</th>
                   <th className="px-3 py-2">Contact Name</th>
+                  <th className="px-3 py-2">Position</th>
+                  <th className="px-3 py-2">Decision Authority</th>
                   <th className="px-3 py-2">Email</th>
                   <th className="px-3 py-2">Phone</th>
                   <th className="px-3 py-2 text-right">Actions</th>
@@ -550,13 +590,14 @@ export default function CustomerContactsPanel() {
               <tbody className="divide-y divide-[var(--border)]">
                 {contactsLoading ? (
                   <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-[var(--text-muted)]">
+                    {/* <td colSpan={6} ... */}
+                    <td colSpan={8} className="px-3 py-6 text-center text-[var(--text-muted)]">
                       Loading customer contacts...
                     </td>
                   </tr>
                 ) : items.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-[var(--text-muted)]">
+                    <td colSpan={8} className="px-3 py-6 text-center text-[var(--text-muted)]">
                       No customer contacts found.
                     </td>
                   </tr>
@@ -578,6 +619,8 @@ export default function CustomerContactsPanel() {
                         )}
                       </td>
                       <td className="px-3 py-2 text-[var(--text-primary)]">{c.contact_name || '—'}</td>
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">{c.position || '—'}</td>
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">{c.decision_authority || '—'}</td>
                       <td className="px-3 py-2 text-teal-600 dark:text-teal-400">{c.email}</td>
                       <td className="px-3 py-2 text-[var(--text-secondary)]">{c.phone || '—'}</td>
                       <td className="px-3 py-2 text-right">

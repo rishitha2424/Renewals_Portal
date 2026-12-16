@@ -38,6 +38,8 @@ class ContactPayload(BaseModel):
     contact_name: Optional[str] = ""
     email: str
     phone: Optional[str] = None
+    position: Optional[str] = None
+    decision_authority: Optional[str] = None
 
 
 class ContactUpdatePayload(BaseModel):
@@ -46,6 +48,8 @@ class ContactUpdatePayload(BaseModel):
     contact_name: Optional[str] = None
     email: Optional[str] = None
     phone: Optional[str] = None
+    position: Optional[str] = None
+    decision_authority: Optional[str] = None
 
 
 def _client_ip(request: Request) -> Optional[str]:
@@ -177,6 +181,8 @@ def create_contact(
             contact_name=payload.contact_name,
             email=payload.email,
             phone=payload.phone,
+            position=payload.position,
+            decision_authority=payload.decision_authority,
             ip_address=_client_ip(request),
         )
         return {"item": item, "created": created}
@@ -197,6 +203,10 @@ def update_contact(
     ctx: UserContext = Depends(require_admin_context),
 ):
     try:
+        fields_set = getattr(payload, "model_fields_set", set())
+        phone_arg = "" if ("phone" in fields_set and payload.phone is None) else payload.phone
+        position_arg = "" if ("position" in fields_set and payload.position is None) else payload.position
+        da_arg = "" if ("decision_authority" in fields_set and payload.decision_authority is None) else payload.decision_authority
         item = CustomerContactService(db).update_contact(
             ctx=ctx,
             contact_id=contact_id,
@@ -204,7 +214,9 @@ def update_contact(
             account_name=payload.account_name,
             contact_name=payload.contact_name,
             email=payload.email,
-            phone=payload.phone,
+            phone=phone_arg,
+            position=position_arg,
+            decision_authority=da_arg,
             ip_address=_client_ip(request),
         )
         if item is None:
