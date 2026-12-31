@@ -65,7 +65,7 @@ api.interceptors.response.use(
 )
 
 // Upload/commit/validate endpoints are body-only — they must NOT receive extra query params.
-const FILTER_EXCLUDED_PATHS = ['/snapshots/validate', '/snapshots/commit', '/snapshots/upload']
+const FILTER_EXCLUDED_PATHS = ['/snapshots/validate', '/snapshots/commit', '/snapshots/upload', '/prioritized/preview', '/prioritized/commit']
 
 api.interceptors.request.use((config) => {
   const url = config.url || ''
@@ -75,7 +75,7 @@ api.interceptors.request.use((config) => {
 
   // Heavy file exports/uploads get a higher timeout than standard UI calls
   if (!config.timeout || config.timeout === POLL_CONFIG.API_TIMEOUT_MS) {
-    if (url.includes('/export/') || url.includes('/snapshots/validate') || url.includes('/snapshots/commit') || url.includes('/snapshots/upload') || url.includes('/kam/report/')) {
+    if (url.includes('/export/') || url.includes('/snapshots/validate') || url.includes('/snapshots/commit') || url.includes('/snapshots/upload') || url.includes('/prioritized/') || url.includes('/kam/report/')) {
       config.timeout = 120_000
     }
   }
@@ -1843,6 +1843,254 @@ export const commitContactsUpload = async (
 export const getContactUploadHistory = async (limit: number = 50): Promise<ContactUploadRecord[]> => {
   const res = await api.get('/contacts/uploads', { params: { limit } })
   return res.data.items || []
+}
+
+// ── Prioritized Summary ──────────────────────────────────────────────────────
+
+export interface PrioritizedUploadRecord {
+  id: string
+  snapshot_date: string
+  file_name: string
+  period_label: string
+  row_count: number
+  summary_row_count: number
+  has_cached_values: boolean
+  reconcile_match_count: number
+  reconcile_mismatch_count: number
+  uploaded_by: string
+  uploaded_at: string | null
+  is_active: boolean
+}
+
+export interface PrioritizedReconcileCheck {
+  block_title: string
+  row_label: string
+  is_total: boolean
+  source_tab: string | null
+  cached_count: number | null
+  cached_value: number | null
+  recomputed_count: number
+  recomputed_value: number
+  diff_count: number
+  diff_value: number
+  status: 'match' | 'mismatch' | 'skipped'
+  note: string
+}
+
+export interface PrioritizedPreviewResult {
+  snapshot_date: string
+  file_name: string
+  period_label: string
+  referenced_tabs: string[]
+  total_membership_rows: number
+  summary_row_count: number
+  regions: string[]
+  has_cached_values: boolean
+  reconcile_match_count: number
+  reconcile_mismatch_count: number
+  reconcile_checks: PrioritizedReconcileCheck[]
+  will_replace_existing: boolean
+  existing_file_name: string | null
+}
+
+export interface PrioritizedSummaryRowItem {
+  id: string
+  row_label: string
+  row_order: number
+  is_total: boolean
+  count: number
+  value: number
+  source_tab: string | null
+}
+
+export interface PrioritizedSummaryBlock {
+  block_key: string
+  block_title: string
+  block_order: number
+  side_group: string | null
+  rows: PrioritizedSummaryRowItem[]
+}
+
+export interface PrioritizedSummaryResponse {
+  has_file: boolean
+  upload_id?: string
+  snapshot_date: string | null
+  period_label: string
+  file_name: string | null
+  uploaded_by: string | null
+  uploaded_at: string | null
+  selected_region: string
+  regions: string[]
+  blocks: PrioritizedSummaryBlock[]
+  note: string
+}
+
+export interface PrioritizedDealItem {
+  opportunity_id: string
+  opportunity_id_18: string
+  opportunity_name: string
+  account_name: string
+  forecast_acv: number
+  forecast_acv_amount: number
+  stage: string
+  stage_number: string
+  opportunity_owner: string
+  close_date: string | null
+  forecast_category: string
+  approval_status: string
+  business_unit: string
+  region: string
+  revised_sub_region: string
+  service_start_date: string | null
+  service_end_date: string | null
+  tab_name: string
+  in_active_snapshot: boolean
+  change_yesterday?: 'New' | 'Same' | null
+  change_last_week?: 'New' | 'Same' | null
+}
+
+export interface PrioritizedBaselineSummary {
+  has_file: boolean
+  baseline_date: string
+  message?: string
+  baseline_upload_id?: string
+  baseline_count: number | null
+  baseline_acv: number | null
+  count_delta: number | null
+  acv_delta: number | null
+  new_count: number
+  left_count: number
+  new_ids: string[]
+  left_deals: PrioritizedDealItem[]
+}
+
+export interface PrioritizedDealsResponse {
+  row_id: string
+  block_title: string
+  row_label: string
+  is_total: boolean
+  snapshot_date: string
+  period_label: string
+  selected_region: string
+  count: number
+  acv: number
+  total_acv: number
+  vs_yesterday: PrioritizedBaselineSummary
+  vs_last_week: PrioritizedBaselineSummary
+  deals: PrioritizedDealItem[]
+}
+
+export const previewPrioritizedUpload = async (
+  file: File,
+  snapshotDate?: string
+): Promise<PrioritizedPreviewResult> => {
+  const form = new FormData()
+  form.append('file', file)
+  if (snapshotDate) form.append('snapshot_date', snapshotDate)
+  const res = await api.post('/prioritized/preview', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return res.data
+}
+
+export const commitPrioritizedUpload = async (
+  file: File,
+  snapshotDate?: string
+): Promise<PrioritizedUploadRecord> => {
+  const form = new FormData()
+  form.append('file', file)
+  if (snapshotDate) form.append('snapshot_date', snapshotDate)
+  const res = await api.post('/prioritized/commit', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return res.data
+}
+
+export const getPrioritizedHistory = async (limit: number = 30): Promise<PrioritizedUploadRecord[]> => {
+  const res = await api.get('/prioritized/history', { params: { limit } })
+  return res.data.items || []
+}
+
+export const getPrioritizedSummary = async (params?: {
+  as_of?: string | null
+  region?: string | null
+}): Promise<PrioritizedSummaryResponse> => {
+  const res = await api.get('/prioritized/summary', { params: params || {} })
+  return res.data
+}
+
+export const getPrioritizedDeals = async (params: {
+  row_id: string
+  as_of?: string | null
+  region?: string | null
+  compare_as_of?: string | null
+}): Promise<PrioritizedDealsResponse> => {
+  const res = await api.get('/prioritized/deals', { params })
+  return res.data
+}
+
+function _extractDispositionFilename(disposition: string | undefined, fallback: string): string {
+  if (!disposition) return fallback
+  const m = disposition.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i)
+  return m && m[1] ? m[1] : fallback
+}
+
+export const exportPrioritizedSummaryXlsx = async (params?: {
+  as_of?: string | null
+  region?: string | null
+}): Promise<{ data: Blob; filename: string }> => {
+  const res = await api.get('/prioritized/export/summary', {
+    params: params || {},
+    responseType: 'blob',
+  })
+  const fallback = `prioritized_summary_${params?.as_of || 'active'}.xlsx`
+  return {
+    data: res.data,
+    filename: _extractDispositionFilename(res.headers?.['content-disposition'], fallback),
+  }
+}
+
+export const exportPrioritizedDealsXlsx = async (params: {
+  row_id: string
+  as_of?: string | null
+  region?: string | null
+  compare_as_of?: string | null
+  accounts?: string[]
+  owners?: string[]
+  stages?: string[]
+  forecast_categories?: string[]
+  approval_statuses?: string[]
+  filter_regions?: string[]
+  business_units?: string[]
+  close_months?: string[]
+  baseline?: string | null
+  only_new?: boolean
+}): Promise<{ data: Blob; filename: string }> => {
+  const q: Record<string, any> = {
+    row_id: params.row_id,
+    as_of: params.as_of,
+    region: params.region,
+    compare_as_of: params.compare_as_of,
+  }
+  if (params.accounts?.length) q.accounts = JSON.stringify(params.accounts)
+  if (params.owners?.length) q.owners = JSON.stringify(params.owners)
+  if (params.stages?.length) q.stages = JSON.stringify(params.stages)
+  if (params.forecast_categories?.length) q.forecast_categories = JSON.stringify(params.forecast_categories)
+  if (params.approval_statuses?.length) q.approval_statuses = JSON.stringify(params.approval_statuses)
+  if (params.filter_regions?.length) q.filter_regions = JSON.stringify(params.filter_regions)
+  if (params.business_units?.length) q.business_units = JSON.stringify(params.business_units)
+  if (params.close_months?.length) q.close_months = JSON.stringify(params.close_months)
+  if (params.baseline) q.baseline = params.baseline
+  if (params.only_new) q.only_new = true
+  const res = await api.get('/prioritized/export/deals', {
+    params: q,
+    responseType: 'blob',
+  })
+  const fallback = `prioritized_deals_${params.as_of || 'active'}.xlsx`
+  return {
+    data: res.data,
+    filename: _extractDispositionFilename(res.headers?.['content-disposition'], fallback),
+  }
 }
 
 

@@ -1,4 +1,4 @@
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Info } from 'lucide-react'
 import api from '@/api/client'
@@ -13,18 +13,27 @@ import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
 import { useConnectionStore } from '@/store/connectionStore'
 import { formatDate, formatSelectedPeriodLabel, isAllPeriodsSelection } from '@/utils/format'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
+import { ShellOutletContext, stripDealParamsFromSearch, useUrlDealState } from '@/hooks/useDealUrlState'
 
 const PERIOD_SCOPED_PATHS = new Set(['/', '/executive', '/approvals', '/regions', '/business-units', '/delayed'])
 
 export default function Shell() {
   const location = useLocation()
+  const navigationType = useNavigationType()
   const storeSnapshots = useAppStore(s => s.snapshots)
   const activeSnapshotId = useAppStore(s => s.activeSnapshotId)
   const globalFilters = useAppStore(s => s.globalFilters)
   const currentUser = useAuthStore(s => s.currentUser)
   const [scrollProgress, setScrollProgress] = useState(0)
   const mainRef = useRef<HTMLElement>(null)
+  const scrollMapRef = useRef<Map<string, number>>(new Map())
+  const baseRouteKey = `${location.pathname}${stripDealParamsFromSearch(location.search)}`
+  const prevBaseRouteKeyRef = useRef<string>(baseRouteKey)
+
+  const { dealId: urlDealId, dealTab: urlDealTab, openDeal, closeDeal } = useUrlDealState({
+    supportDealIdParam: !location.pathname.startsWith('/messages'),
+  })
 
   /* Sync snapshots cache -> appStore on mount/cache hit across routes (e.g. Executive -> Back):
   const { data: fetchedSnapshots = [] } = useQuery({
@@ -42,6 +51,37 @@ export default function Shell() {
   const setSelectedOppId = useAppStore(s => s.setSelectedOppId)
   const slowActive = useConnectionStore(s => s.slowActive)
   const retryingMessage = useConnectionStore(s => s.retryingMessage)
+
+  // Bridge any legacy store setSelectedOppId(id) calls into URL ?deal=<id> so Back & refresh preserve page state
+  useEffect(() => {
+    if (selectedOppId) {
+      openDeal(selectedOppId)
+      setSelectedOppId(null)
+    }
+  }, [selectedOppId, openDeal, setSelectedOppId])
+
+  // Save/restore scroll position per non-deal route key (never reset scroll when only ?deal= opens/closes)
+  useEffect(() => {
+    const prevKey = prevBaseRouteKeyRef.current
+    if (prevKey === baseRouteKey) return
+    prevBaseRouteKeyRef.current = baseRouteKey
+    const el = mainRef.current
+    if (!el) return
+    const saved = scrollMapRef.current.get(baseRouteKey)
+    requestAnimationFrame(() => {
+      if (!mainRef.current) return
+      if (saved !== undefined && (navigationType === 'POP' || saved > 0)) {
+        mainRef.current.scrollTop = saved
+      } else {
+        mainRef.current.scrollTop = 0
+      }
+    })
+  }, [baseRouteKey, navigationType])
+
+  const handleCloseDrawer = useCallback(() => {
+    if (selectedOppId) setSelectedOppId(null)
+    closeDeal()
+  }, [selectedOppId, setSelectedOppId, closeDeal])
 
   const { data: dbHealth } = useQuery({
     queryKey: ['dbHealth'],
@@ -111,6 +151,7 @@ export default function Shell() {
           ref={mainRef}
           onScroll={(e) => {
             const el = e.currentTarget
+            scrollMapRef.current.set(baseRouteKey, el.scrollTop)
             const max = el.scrollHeight - el.clientHeight
             if (max > 0) {
               setScrollProgress(Math.min(100, Math.max(0, (el.scrollTop / max) * 100)))
@@ -139,7 +180,9 @@ export default function Shell() {
               </div>
             )}
             <ErrorBoundary>
-              <Outlet />
+              <ShellOutletContext.Provider value={true}>
+                <Outlet />
+              </ShellOutletContext.Provider>
             </ErrorBoundary>
             <footer className="mt-8 text-center text-xs text-slate-400 font-medium py-4">
               Mobileum Horizon · Renewals Intelligence Platform · Data as of {asOf}
@@ -149,7 +192,13 @@ export default function Shell() {
       </div>
       <FloatingPageControls scrollContainerRef={mainRef} />
       <CommandPalette />
-      <OpportunityDrawer oppId={selectedOppId} onClose={() => setSelectedOppId(null)} />
+      {/* Single shared OpportunityDrawer synced with URL ?deal=<id> and store selectedOppId */}
+      {/* <OpportunityDrawer oppId={selectedOppId} onClose={() => setSelectedOppId(null)} /> */}
+      <OpportunityDrawer
+        oppId={urlDealId || selectedOppId}
+        initialTab={urlDealTab}
+        onClose={handleCloseDrawer}
+      />
     </div>
   )
 }

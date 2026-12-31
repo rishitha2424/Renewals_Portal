@@ -12,6 +12,7 @@ import Delayed from '@/pages/Delayed'
 import Opportunities from '@/pages/Opportunities'
 import ExecutiveView from '@/pages/ExecutiveView'
 import DataUploads from '@/pages/DataUploads'
+import PrioritizedSummary from '@/pages/PrioritizedSummary'
 import Settings from '@/pages/Settings'
 import LoadingScreen from '@/pages/LoadingScreen'
 import Login from '@/pages/auth/Login'
@@ -31,10 +32,15 @@ import { resetAllOverlays } from '@/utils/overlayManager'
 function OverlayRouteReset() {
   const location = useLocation()
   useEffect(() => {
-    resetAllOverlays()
+    const params = new URLSearchParams(location.search)
+    const hasDealDeepLink = params.has('deal') || (!location.pathname.startsWith('/messages') && params.has('deal_id'))
+    if (!hasDealDeepLink) {
+      resetAllOverlays()
+    }
     const st = useAppStore.getState()
     if (st.selectedOppId) st.setSelectedOppId(null)
     if (st.commandPaletteOpen) st.setCommandPaletteOpen(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname])
   return null
 }
@@ -137,6 +143,7 @@ export default function App() {
         '/messages': 'Messages Hub — Mobileum Horizon',
         '/comments-log': 'Comments Log — Mobileum Horizon',
         '/comments': 'Comments Log — Mobileum Horizon',
+        '/prioritized-summary': 'Prioritized Summary — Mobileum Horizon',
         '/admin/users': 'User Governance — Mobileum Horizon',
         '/admin/email-outbox': 'Email Outbox — Mobileum Horizon',
       }
@@ -190,6 +197,7 @@ export default function App() {
             <Route path="/delayed" element={<Delayed />} />
             <Route path="/opportunities" element={<Opportunities />} />
             <Route path="/explore" element={<Opportunities />} />
+            <Route path="/prioritized-summary" element={<PrioritizedSummary />} />
             <Route
               path="/data-uploads"
               element={currentUser?.role === 'kam' ? <Navigate to="/" replace /> : <DataUploads />}

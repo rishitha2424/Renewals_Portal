@@ -5,16 +5,18 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   RefreshCw, Upload, AlertTriangle, TrendingUp, TrendingDown,
   ChevronRight, ChevronDown, X, CheckCircle2, ArrowRight, BarChart3, Users, Globe2,
-  ShieldCheck, AlertCircle, CalendarX2, FileText, Calendar, Info, MapPin,
+  ShieldCheck, AlertCircle, CalendarX2, FileText, Calendar, Info, MapPin, Star,
 } from 'lucide-react'
 import { DEFINITIONS } from '@/config/definitions'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
+import { useIsInsideShell, useUrlDealState } from '@/hooks/useDealUrlState'
 import {
   getV2OverviewSummary,
   getV2OverviewMovements,
   getV2RegionalBreakdown,
   getV2OverviewDeals,
+  getPrioritizedSummary,
 } from '@/api/client'
 import { getForecastCategoryLabel, formatCurrency, formatNumber, getQuarterFromDate, getMetricPolarity, getDeltaTextColor } from '@/utils/format'
 import { formatDate } from '@/utils/format'
@@ -194,7 +196,11 @@ export default function Dashboard() {
   }
 
 
+  /* Local-only opp state replaced by URL-synced ?deal=<id> state:
   const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
+  */
+  const insideShell = useIsInsideShell()
+  const { dealId: selectedOppId, openDeal: setSelectedOppId, closeDeal: closeOppDrawer } = useUrlDealState()
   const [showDelayedDetails, setShowDelayedDetails] = useState(false)
   const [showSlippageDetails, setShowSlippageDetails] = useState(false)
   const [hoveredCountryIdx, setHoveredCountryIdx] = useState<number | null>(null)
@@ -205,6 +211,12 @@ export default function Dashboard() {
     ...globalFilters,
     as_of: activeSnapshotId || globalFilters?.as_of || undefined,
   }), [globalFilters, activeSnapshotId])
+
+  const { data: prioritizedMeta } = useQuery({
+    queryKey: ['prioritized-summary', effectiveFilters.as_of || ''],
+    queryFn: () => getPrioritizedSummary({ as_of: effectiveFilters.as_of || undefined }),
+    staleTime: 60_000,
+  })
 
   const { data: summary, isLoading: sumLoading, isError: sumErr, refetch: refetchSum } = useQuery({
     queryKey: ['v2-summary', activeSnapshotId, effectiveFilters],
@@ -350,6 +362,24 @@ export default function Dashboard() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {prioritizedMeta?.has_file && (
+            <button
+              type="button"
+              id="overview-prioritized-summary-btn"
+              onClick={() => {
+                const params = new URLSearchParams()
+                if (effectiveFilters.as_of) params.set('as_of', effectiveFilters.as_of)
+                if (globalFilters.regions?.length === 1) params.set('region', globalFilters.regions[0])
+                const qs = params.toString()
+                navigate(qs ? `/prioritized-summary?${qs}` : '/prioritized-summary')
+              }}
+              title="Open Prioritized Summary"
+              className="h-9 px-3 rounded-md border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-semibold text-amber-700 dark:text-amber-300 transition-colors inline-flex items-center gap-1.5 focus:outline-none"
+            >
+              <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+              Prioritized Summary
+            </button>
+          )}
           {!isKam && (
             <button
               type="button" onClick={() => navigate('/data-uploads')}
@@ -1892,14 +1922,16 @@ export default function Dashboard() {
           }))}
           initialFilters={modalInitialFilters}
           deltaGroups={modal.deltaGroups}
-          onSelectOpp={(id) => { setModal(null); setSelectedOppId(id) }}
+          /* Keep DealListModal open behind OpportunityDrawer so Back/Close returns to deal list */
+          /* onSelectOpp={(id) => { setModal(null); setSelectedOppId(id) }} */
+          onSelectOpp={(id) => setSelectedOppId(id)}
           onClose={() => { setModal(null); setModalInitialFilters(undefined) }}
         />
       )}
 
 
-      {/* Opportunity drawer */}
-      <OpportunityDrawer oppId={selectedOppId} onClose={() => setSelectedOppId(null)} />
+      {/* Opportunity drawer fallback when rendered outside <Shell /> (e.g. unit tests) */}
+      {!insideShell && <OpportunityDrawer oppId={selectedOppId} onClose={closeOppDrawer} />}
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { 
   MessageSquare, 
@@ -45,13 +46,24 @@ import { POLL_CONFIG, usePageVisible, getPollingInterval } from '@/config/pollin
 import OpportunityDrawer from '@/components/overview/OpportunityDrawer'
 import RecipientPicker from '@/components/common/RecipientPicker'
 import { showToast } from '@/components/ui/Toast'
+import { useIsInsideShell, useUrlDealState } from '@/hooks/useDealUrlState'
 
 export default function MessagesHub() {
   const { currentUser } = useAuthStore()
   const queryClient = useQueryClient()
+  const [searchParams] = useSearchParams()
+  const urlThreadDealId = searchParams.get('deal_id')
 
-  const [activeOppId, setActiveOppId] = useState<string | null>(null)
-  const [selectedDrawerOppId, setSelectedDrawerOppId] = useState<string | null>(null)
+  const [activeOppId, setActiveOppId] = useState<string | null>(urlThreadDealId)
+  /* const [selectedDrawerOppId, setSelectedDrawerOppId] = useState<string | null>(null) */
+  const insideShell = useIsInsideShell()
+  const { dealId: selectedDrawerOppId, openDeal: setSelectedDrawerOppId, closeDeal: closeOppDrawer } = useUrlDealState({ supportDealIdParam: false })
+
+  useEffect(() => {
+    if (urlThreadDealId) {
+      setActiveOppId(urlThreadDealId)
+    }
+  }, [urlThreadDealId])
   const [replyText, setReplyText] = useState('')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -1291,10 +1303,12 @@ export default function MessagesHub() {
       )}
 
       {/* Opportunity Drawer */}
-      <OpportunityDrawer
-        oppId={selectedDrawerOppId}
-        onClose={() => setSelectedDrawerOppId(null)}
-      />
+      {!insideShell && (
+        <OpportunityDrawer
+          oppId={selectedDrawerOppId}
+          onClose={closeOppDrawer}
+        />
+      )}
 
       {/* Unsend Confirm Modal */}
       {unsendMsgId && (

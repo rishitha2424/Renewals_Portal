@@ -126,10 +126,13 @@ export default function DealListModal({ title, deals, expectedCount, isLoading, 
     }
   }, [hasCountMismatch, effectiveExpected, deals?.length, title])
 
-  // Close on Escape key
+  // Close on Escape key (only when no nested OpportunityDrawer modal is open on top)
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      // if (e.key === 'Escape') {
+      //   onClose()
+      // }
+      if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) {
         onClose()
       }
     }
@@ -780,13 +783,14 @@ export default function DealListModal({ title, deals, expectedCount, isLoading, 
                       className="hover:bg-[var(--bg-secondary)] focus:bg-[var(--bg-secondary)] focus:outline-none cursor-pointer transition-colors"
                       onClick={() => {
                         onSelectOpp(d.opportunity_id_18)
-                        onClose()
+                        // Keep DealListModal open underneath OpportunityDrawer so Back/Close returns to the exact list:
+                        // onClose()
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault()
                           onSelectOpp(d.opportunity_id_18)
-                          onClose()
+                          // onClose()
                         }
                       }}
                     >

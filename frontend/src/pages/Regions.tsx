@@ -22,6 +22,7 @@ import {
   ArrowUp
 } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
+import { useIsInsideShell, useUrlDealState } from '@/hooks/useDealUrlState'
 import api, { buildFilterParams } from '@/api/client'
 import { formatACV, formatCount, formatSignedACV, formatSignedCount } from '@/utils/format'
 import Card from '@/components/ui/Card'
@@ -65,7 +66,9 @@ function RegionsContent() {
   const [modalTitle, setModalTitle] = useState('')
   const [modalFilters, setModalFilters] = useState<any>({})
   
-  const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
+  /* const [selectedOppId, setSelectedOppId] = useState<string | null>(null) */
+  const insideShell = useIsInsideShell()
+  const { dealId: selectedOppId, openDeal: setSelectedOppId, closeDeal: closeOppDrawer } = useUrlDealState()
   const [topSearch, setTopSearch] = useState('')
   const [moveCompare, setMoveCompare] = useState<'yesterday' | 'last_week'>('yesterday')
 
@@ -2049,10 +2052,12 @@ function RegionsContent() {
         />
       )}
 
-      <OpportunityDrawer
-        oppId={selectedOppId}
-        onClose={() => setSelectedOppId(null)}
-      />
+      {!insideShell && (
+        <OpportunityDrawer
+          oppId={selectedOppId}
+          onClose={closeOppDrawer}
+        />
+      )}
     </div>
   )
 }

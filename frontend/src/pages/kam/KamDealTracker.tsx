@@ -24,6 +24,7 @@ import {
 } from '@/utils/format'
 import { useAuthStore } from '@/store/authStore'
 import { useAppStore } from '@/store/appStore'
+import { useIsInsideShell, useUrlDealState } from '@/hooks/useDealUrlState'
 import OpportunityDrawer from '@/components/overview/OpportunityDrawer'
 import KamPeriodBanner from '@/components/kam/KamPeriodBanner'
 import DealListModal from '@/components/common/DealListModal'
@@ -35,7 +36,9 @@ export default function KamDealTracker() {
   const compareSnap = snapshots.find((s: any) => s.id === compareSnapshotId)
 
   // Drawer & Modal State
-  const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
+  /* const [selectedOppId, setSelectedOppId] = useState<string | null>(null) */
+  const insideShell = useIsInsideShell()
+  const { dealId: selectedOppId, openDeal: setSelectedOppId, closeDeal: closeOppDrawer } = useUrlDealState()
   const [modalDeals, setModalDeals] = useState<any[] | null>(null)
   const [modalTitle, setModalTitle] = useState<string>('')
 
@@ -1005,10 +1008,12 @@ export default function KamDealTracker() {
       )}
 
       {/* Opportunity Detail Drawer */}
-      <OpportunityDrawer
-        oppId={selectedOppId}
-        onClose={() => setSelectedOppId(null)}
-      />
+      {!insideShell && (
+        <OpportunityDrawer
+          oppId={selectedOppId}
+          onClose={closeOppDrawer}
+        />
+      )}
     </div>
   )
 }

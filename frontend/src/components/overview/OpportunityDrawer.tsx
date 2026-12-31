@@ -98,11 +98,12 @@ const EMPTY_ANNOTS: Record<string, DealAnnotationItem> = {}
 interface OpportunityDrawerProps {
   oppId: string | null
   onClose: () => void
+  initialTab?: 'details' | 'lifecycle' | 'comments' | 'messages' | 'risk'
 }
 
-export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerProps) {
+export default function OpportunityDrawer({ oppId, onClose, initialTab }: OpportunityDrawerProps) {
   // Default active tab is "details" (all rows of info + immediate comment box)
-  const [activeTab, setActiveTab] = useState<'details' | 'lifecycle' | 'comments' | 'messages' | 'risk'>('details')
+  const [activeTab, setActiveTab] = useState<'details' | 'lifecycle' | 'comments' | 'messages' | 'risk'>(initialTab || 'details')
   const [showAllSnapshots, setShowAllSnapshots] = useState(false)
   const [copiedId, setCopiedId] = useState(false)
   const activeSnapshotId = useAppStore((s) => s.activeSnapshotId)
@@ -141,6 +142,7 @@ export default function OpportunityDrawer({ oppId, onClose }: OpportunityDrawerP
 
   // Reset per-deal compose/picker/edit states when switching deals
   useEffect(() => {
+    setActiveTab(initialTab || 'details')
     setCommentText('')
     setCommentRecipients([])
     setEditingCommentId(null)

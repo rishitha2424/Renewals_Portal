@@ -24,6 +24,7 @@ import {
 import { FORECAST_COLORS } from '@/design/tokens'
 import { useAuthStore } from '@/store/authStore'
 import { useAppStore } from '@/store/appStore'
+import { useIsInsideShell, useUrlDealState } from '@/hooks/useDealUrlState'
 import OpportunityDrawer from '@/components/overview/OpportunityDrawer'
 import KamPeriodBanner from '@/components/kam/KamPeriodBanner'
 import DealListModal from '@/components/common/DealListModal'
@@ -37,7 +38,9 @@ export default function KamOverview() {
   const compareSnap = snapshots.find((s: any) => s.id === compareSnapshotId)
 
   // Drawer & Modal State
-  const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
+  /* const [selectedOppId, setSelectedOppId] = useState<string | null>(null) */
+  const insideShell = useIsInsideShell()
+  const { dealId: selectedOppId, openDeal: setSelectedOppId, closeDeal: closeOppDrawer } = useUrlDealState()
   const [modalDeals, setModalDeals] = useState<any[] | null>(null)
   const [modalTitle, setModalTitle] = useState<string>('')
   const [activeActionTab, setActiveActionTab] = useState<'immediate' | 'delayed' | 'not_submitted' | 'slippage' | 'needs_review'>('immediate')
@@ -690,8 +693,9 @@ export default function KamOverview() {
         <DealListModal
           title={modalTitle}
           deals={modalDeals}
+          /* Keep DealListModal open behind OpportunityDrawer so Back/Close returns to deal list */
           onSelectOpp={(id) => {
-            setModalDeals(null)
+            /* setModalDeals(null) */
             setSelectedOppId(id)
           }}
           onClose={() => setModalDeals(null)}
@@ -699,10 +703,12 @@ export default function KamOverview() {
       )}
 
       {/* Opportunity Detail Drawer */}
-      <OpportunityDrawer
-        oppId={selectedOppId}
-        onClose={() => setSelectedOppId(null)}
-      />
+      {!insideShell && (
+        <OpportunityDrawer
+          oppId={selectedOppId}
+          onClose={closeOppDrawer}
+        />
+      )}
     </div>
   )
 }

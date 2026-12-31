@@ -35,6 +35,7 @@ import NotSubmittedNote from '@/components/common/NotSubmittedNote'
 import FloatingPageControls from '@/components/common/FloatingPageControls'
 import DealListModal from '@/components/common/DealListModal'
 import OpportunityDrawer from '@/components/overview/OpportunityDrawer'
+import { useUrlDealState } from '@/hooks/useDealUrlState'
 
 export default function ExecutiveView() {
   const { activeSnapshotId, setActiveSnapshotId, compareSnapshotId, snapshots: storeSnapshots, globalFilters } = useAppStore()
@@ -48,7 +49,8 @@ export default function ExecutiveView() {
   const [scrollProgress, setScrollProgress] = useState(0)
   // const [showScrollTop, setShowScrollTop] = useState(false)
   const [deltaModal, setDeltaModal] = useState<{ title: string; deals: any[]; deltaGroups?: any } | null>(null)
-  const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
+  /* const [selectedOppId, setSelectedOppId] = useState<string | null>(null) */
+  const { dealId: selectedOppId, openDeal: setSelectedOppId, closeDeal: closeOppDrawer } = useUrlDealState()
 
   const openExecDeltaModal = async (kind: 'delta_yesterday' | 'delta_lastweek') => {
     const label = kind === 'delta_yesterday' ? 'yesterday' : 'last week'
@@ -1257,8 +1259,9 @@ export default function ExecutiveView() {
           deltaGroups={deltaModal.deltaGroups}
           isLoading={false}
           onClose={() => setDeltaModal(null)}
+          /* Keep DealListModal open behind OpportunityDrawer so Back/Close returns to deal list */
           onSelectOpp={(id) => {
-            setDeltaModal(null)
+            /* setDeltaModal(null) */
             setSelectedOppId(id)
           }}
         />
@@ -1267,7 +1270,7 @@ export default function ExecutiveView() {
       {selectedOppId && (
         <OpportunityDrawer
           oppId={selectedOppId}
-          onClose={() => setSelectedOppId(null)}
+          onClose={closeOppDrawer}
         />
       )}
     </div>
