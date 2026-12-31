@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
+import { useIsInsideShell } from '@/hooks/useDealUrlState'
 import { getApprovalsDistribution, getApprovalsDeals } from '@/api/client'
 import { formatCurrency, formatNumber, acvM, formatACV, formatDate, getApprovalStatusLabel, getForecastCategoryLabel } from '@/utils/format'
 import { DEFINITIONS } from '@/config/definitions'
@@ -60,6 +61,7 @@ function StatChip({ label, data, icon: Icon, metricMode, compareDate, compareSet
 }
 
 export default function Approvals() {
+  const insideShell = useIsInsideShell()
   const { activeSnapshotId, compareSnapshotId, includeDeletedLost, snapshots, metricMode, selectedOppId, setSelectedOppId } = useAppStore()
   const { currentUser } = useAuthStore()
   const isKam = currentUser?.role === 'kam'
@@ -1988,7 +1990,8 @@ export default function Approvals() {
           onClose={() => setModalOpen(false)}
         />
       )}
-      <OpportunityDrawer oppId={selectedOppId} onClose={() => setSelectedOppId(null)} />
+      {/* Fallback when rendered outside <Shell /> so Shell hosts only one shared OpportunityDrawer */}
+      {!insideShell && <OpportunityDrawer oppId={selectedOppId} onClose={() => setSelectedOppId(null)} />}
     </motion.div>
   )
 }

@@ -105,6 +105,59 @@ REQUIRED_TABLES: dict[str, set[str]] = {
         "actor_name",
         "created_at",
     },
+    "prioritized_uploads": {
+        "id",
+        "snapshot_date",
+        "file_name",
+        "file_hash",
+        "period_label",
+        "row_count",
+        "summary_row_count",
+        "has_cached_values",
+        "reconcile_match_count",
+        "reconcile_mismatch_count",
+        "reconcile_details_json",
+        "uploaded_by",
+        "uploaded_at",
+        "is_active",
+    },
+    "prioritized_summary_rows": {
+        "id",
+        "upload_id",
+        "block_key",
+        "block_title",
+        "block_order",
+        "side_group",
+        "row_label",
+        "row_order",
+        "is_total",
+        "source_tab",
+        "criteria_json",
+        "cached_count",
+        "cached_value",
+        "recomputed_count",
+        "recomputed_value",
+    },
+    "prioritized_deal_memberships": {
+        "id",
+        "upload_id",
+        "tab_name",
+        "row_num",
+        "opportunity_id_18",
+        "opportunity_name",
+        "account_name",
+        "opportunity_owner",
+        "stage_number",
+        "forecast_category",
+        "forecast_acv_amount",
+        "close_date",
+        "region",
+        "revised_sub_region_raw",
+        "business_unit",
+        "approval_status",
+        "service_start_date",
+        "service_end_date",
+    },
 }
 
 COMMENTS_REQUIRED_TABLES: dict[str, set[str]] = {
@@ -130,6 +183,12 @@ NOTIFICATIONS_REQUIRED_TABLES: dict[str, set[str]] = {
 CUSTOMER_CONTACTS_REQUIRED_TABLES: dict[str, set[str]] = {
     "customer_contacts": REQUIRED_TABLES["customer_contacts"],
     "customer_contact_uploads": REQUIRED_TABLES["customer_contact_uploads"],
+}
+
+PRIORITIZED_REQUIRED_TABLES: dict[str, set[str]] = {
+    "prioritized_uploads": REQUIRED_TABLES["prioritized_uploads"],
+    "prioritized_summary_rows": REQUIRED_TABLES["prioritized_summary_rows"],
+    "prioritized_deal_memberships": REQUIRED_TABLES["prioritized_deal_memberships"],
 }
 
 

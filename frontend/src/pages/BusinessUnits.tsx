@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
+import { useIsInsideShell, useUrlDealState } from '@/hooks/useDealUrlState'
 import api, { buildFilterParams } from '@/api/client'
 import { formatACV, formatCount, formatCurrency, formatSignedACV, formatSignedCount, getForecastCategoryLabel } from '@/utils/format'
 import Card from '@/components/ui/Card'
@@ -73,7 +74,9 @@ function BusinessUnitsContent() {
   const [customDeals, setCustomDeals] = useState<any[] | null>(null)
 
   // Opportunity Detail drawer
-  const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
+  /* const [selectedOppId, setSelectedOppId] = useState<string | null>(null) */
+  const insideShell = useIsInsideShell()
+  const { dealId: selectedOppId, openDeal: setSelectedOppId, closeDeal: closeOppDrawer } = useUrlDealState()
 
   // Top opportunities table filters
   const [topSearch, setTopSearch] = useState('')
@@ -1014,10 +1017,12 @@ function BusinessUnitsContent() {
       )}
 
       {/* Opportunity Detail Drawer */}
-      <OpportunityDrawer
-        oppId={selectedOppId}
-        onClose={() => setSelectedOppId(null)}
-      />
+      {!insideShell && (
+        <OpportunityDrawer
+          oppId={selectedOppId}
+          onClose={closeOppDrawer}
+        />
+      )}
     </div>
   )
 }

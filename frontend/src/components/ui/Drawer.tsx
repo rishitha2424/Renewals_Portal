@@ -54,7 +54,9 @@ export function Drawer({
       const prev = previousFocusRef.current
       previousFocusRef.current = null
       if (prev && prev.isConnected) {
-        requestAnimationFrame(() => prev.focus())
+        /* preventScroll avoids scrolling the underlying page back to top when closing the deal modal */
+        /* requestAnimationFrame(() => prev.focus()) */
+        requestAnimationFrame(() => prev.focus({ preventScroll: true }))
       }
     }
   }, [isDrawerOpen, isModal])
@@ -102,7 +104,9 @@ export function Drawer({
   const content = isDrawerOpen ? (
     <div
       className={clsx(
-        'fixed inset-0 z-[999] overflow-hidden flex',
+        /* z-[1050] ensures OpportunityDrawer renders cleanly above DealListModal (z-[999]) */
+        /* 'fixed inset-0 z-[999] overflow-hidden flex', */
+        'fixed inset-0 z-[1050] overflow-hidden flex',
         isModal && 'items-center justify-center p-4 sm:p-6'
       )}
     >

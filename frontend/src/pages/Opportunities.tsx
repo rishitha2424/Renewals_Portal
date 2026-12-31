@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { acquireBodyScrollLock, releaseBodyScrollLock, registerOverlayCloser } from '@/utils/overlayManager'
 import {
@@ -123,11 +124,34 @@ const BOOLEAN_OPERATORS = [
   { value: 'is false', label: 'is false' },
 ]
 
+function _readArraySearchParam(sp: URLSearchParams, key: string): string[] {
+  const raw = sp.get(key)
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) return parsed.map((x) => String(x)).filter(Boolean)
+  } catch {
+    return raw.split(',').map((x) => x.trim()).filter(Boolean)
+  }
+  return []
+}
+
+function _writeArraySearchParam(sp: URLSearchParams, key: string, list: string[]) {
+  if (list.length > 0) {
+    sp.set(key, JSON.stringify(list))
+  } else {
+    sp.delete(key)
+  }
+}
+
 export default function Opportunities() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const { activeSnapshotId, globalFilters } = useAppStore()
   const { currentUser } = useAuthStore()
   const isKam = currentUser?.role === 'kam'
-  const [includeDeletedLost, setIncludeDeletedLost] = useState<boolean>(false)
+  const [includeDeletedLost, setIncludeDeletedLost] = useState<boolean>(
+    () => searchParams.get('idl') === '1'
+  )
 
   // 1. Fetch Columns Metadata (all 172 columns in exact raw order)
   const { data: colsResp, isLoading: colsLoading } = useQuery({
@@ -206,19 +230,27 @@ export default function Opportunities() {
   // Filter Builder state
   const [filters, setFilters] = useState<FilterRule[]>([])
 
-  // Quick filters selection states
-  const [selectedSalesTypes, setSelectedSalesTypes] = useState<string[]>([])
-  const [selectedFiscalPeriods, setSelectedFiscalPeriods] = useState<string[]>([])
-  const [selectedForecastCats, setSelectedForecastCats] = useState<string[]>([])
-  const [selectedRegions, setSelectedRegions] = useState<string[]>([])
-  const [selectedApprovals, setSelectedApprovals] = useState<string[]>([])
-  const [selectedBUs, setSelectedBUs] = useState<string[]>([])
+  // Quick filters selection states (hydrated from URL query params so Back/refresh preserve filters)
+  const [selectedSalesTypes, setSelectedSalesTypes] = useState<string[]>(() => _readArraySearchParam(searchParams, 'st'))
+  const [selectedFiscalPeriods, setSelectedFiscalPeriods] = useState<string[]>(() => _readArraySearchParam(searchParams, 'fp'))
+  const [selectedForecastCats, setSelectedForecastCats] = useState<string[]>(() => _readArraySearchParam(searchParams, 'fc'))
+  const [selectedRegions, setSelectedRegions] = useState<string[]>(() => _readArraySearchParam(searchParams, 'reg'))
+  const [selectedApprovals, setSelectedApprovals] = useState<string[]>(() => _readArraySearchParam(searchParams, 'appr'))
+  const [selectedBUs, setSelectedBUs] = useState<string[]>(() => _readArraySearchParam(searchParams, 'bu'))
 
-  // Pagination & Sorting
-  const [page, setPage] = useState<number>(1)
-  const [pageSize, setPageSize] = useState<number>(50)
-  const [sortCol, setSortCol] = useState<string | null>(null)
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+  // Pagination & Sorting (hydrated from URL query params)
+  const [page, setPage] = useState<number>(() => {
+    const p = Number(searchParams.get('p'))
+    return Number.isFinite(p) && p >= 1 ? Math.floor(p) : 1
+  })
+  const [pageSize, setPageSize] = useState<number>(() => {
+    const ps = Number(searchParams.get('ps'))
+    return Number.isFinite(ps) && ps >= 10 ? Math.floor(ps) : 50
+  })
+  const [sortCol, setSortCol] = useState<string | null>(() => searchParams.get('sort') || null)
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(() =>
+    searchParams.get('dir') === 'desc' ? 'desc' : 'asc'
+  )
 
   // UI state
   const isAdmin = useAppStore((s) => s.isAdmin)
@@ -283,7 +315,49 @@ export default function Opportunities() {
 
   const [notesDeal, setNotesDeal] = useState<any | null>(null)
   const [showNotesDrawer, setShowNotesDrawer] = useState<boolean>(false)
-  const [dealSearchQuery, setDealSearchQuery] = useState<string>('')
+  const [dealSearchQuery, setDealSearchQuery] = useState<string>(() => searchParams.get('q') || searchParams.get('search') || '')
+
+  // Persist explorer filter/sort/pagination/search state in URL query params (preserving deal/deal_id/tab)
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams)
+    if (dealSearchQuery.trim()) next.set('q', dealSearchQuery)
+    else next.delete('q')
+    if (includeDeletedLost) next.set('idl', '1')
+    else next.delete('idl')
+    _writeArraySearchParam(next, 'st', selectedSalesTypes)
+    _writeArraySearchParam(next, 'fp', selectedFiscalPeriods)
+    _writeArraySearchParam(next, 'fc', selectedForecastCats)
+    _writeArraySearchParam(next, 'reg', selectedRegions)
+    _writeArraySearchParam(next, 'appr', selectedApprovals)
+    _writeArraySearchParam(next, 'bu', selectedBUs)
+    if (sortCol) next.set('sort', sortCol)
+    else next.delete('sort')
+    if (sortDir !== 'asc') next.set('dir', sortDir)
+    else next.delete('dir')
+    if (page > 1) next.set('p', String(page))
+    else next.delete('p')
+    if (pageSize !== 50) next.set('ps', String(pageSize))
+    else next.delete('ps')
+
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true })
+    }
+  }, [
+    dealSearchQuery,
+    includeDeletedLost,
+    selectedSalesTypes,
+    selectedFiscalPeriods,
+    selectedForecastCats,
+    selectedRegions,
+    selectedApprovals,
+    selectedBUs,
+    sortCol,
+    sortDir,
+    page,
+    pageSize,
+    searchParams,
+    setSearchParams,
+  ])
   // Quick filters collapse toggle (starts collapsed once any filter is active)
   const [isFiltersCollapsed, setIsFiltersCollapsed] = useState<boolean>(false)
   const prevActiveRef = useRef<boolean>(false)

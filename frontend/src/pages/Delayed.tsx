@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
+import { useIsInsideShell, useUrlDealState } from '@/hooks/useDealUrlState'
 import api from '@/api/client'
 import { formatACV, formatCount, formatSignedACV, formatSignedCount, getMetricPolarity, getDeltaTextColor, formatDate, getForecastCategoryLabel } from '@/utils/format'
 import Card from '@/components/ui/Card'
@@ -54,7 +55,9 @@ function DelayedContent() {
 
   const [compare, setCompare] = useState<'yesterday' | 'last_week'>('yesterday')
   const { modalState, openRuleDeals, closeRuleDeals } = useRuleDeals()
-  const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
+  /* const [selectedOppId, setSelectedOppId] = useState<string | null>(null) */
+  const insideShell = useIsInsideShell()
+  const { dealId: selectedOppId, openDeal: setSelectedOppId, closeDeal: closeOppDrawer } = useUrlDealState()
 
   const { compare: _ignored, ...filters } = globalFilters
 
@@ -1884,7 +1887,7 @@ function DelayedContent() {
 
 
 
-      <OpportunityDrawer oppId={selectedOppId} onClose={() => setSelectedOppId(null)} />
+      {!insideShell && <OpportunityDrawer oppId={selectedOppId} onClose={closeOppDrawer} />}
     </div>
   )
 }

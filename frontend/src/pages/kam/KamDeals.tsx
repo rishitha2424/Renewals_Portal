@@ -9,11 +9,14 @@ import KamPeriodBanner from '@/components/kam/KamPeriodBanner'
 import { getDealStage } from '@/components/common/DealListModal'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
+import { useIsInsideShell, useUrlDealState } from '@/hooks/useDealUrlState'
 
 export default function KamDeals() {
   const { globalFilters, setGlobalFilters } = useAppStore()
   const { currentUser } = useAuthStore()
-  const [selectedOppId, setSelectedOppId] = useState<string | null>(null)
+  /* const [selectedOppId, setSelectedOppId] = useState<string | null>(null) */
+  const insideShell = useIsInsideShell()
+  const { dealId: selectedOppId, openDeal: setSelectedOppId, closeDeal: closeOppDrawer } = useUrlDealState()
   const [search, setSearch] = useState('')
   const [filterFC, setFilterFC] = useState('All')
   const [filterStatus, setFilterStatus] = useState('All')
@@ -347,10 +350,12 @@ export default function KamDeals() {
       </div>
 
       {/* Opportunity Detail Drawer */}
-      <OpportunityDrawer
-        oppId={selectedOppId}
-        onClose={() => setSelectedOppId(null)}
-      />
+      {!insideShell && (
+        <OpportunityDrawer
+          oppId={selectedOppId}
+          onClose={closeOppDrawer}
+        />
+      )}
     </div>
   )
 }

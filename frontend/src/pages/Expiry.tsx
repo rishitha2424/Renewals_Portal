@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, TrendingUp, BarChart2, ListTodo, Activity } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
+import { useIsInsideShell } from '@/hooks/useDealUrlState'
 import { getV2ExpirySummary, getV2ExpiryDeals, getV2OverviewMovements, getV2OverviewDeals } from '@/api/client'
 import { formatDate, acvM, formatCurrency } from '@/utils/format'
 import { FORECAST_COLORS } from '@/design/tokens'
@@ -30,6 +31,7 @@ import { getExpiryInsights } from '@/insights/generators'
 import clsx from 'clsx'
 
 export default function Expiry() {
+  const insideShell = useIsInsideShell()
   const {
     activeSnapshotId,
     compareSnapshotId,
@@ -726,7 +728,7 @@ export default function Expiry() {
           }}
         />
       )}
-      <OpportunityDrawer oppId={selectedOppId} onClose={() => setSelectedOppId(null)} />
+      {!insideShell && <OpportunityDrawer oppId={selectedOppId} onClose={() => setSelectedOppId(null)} />}
     </motion.div>
   )
 }

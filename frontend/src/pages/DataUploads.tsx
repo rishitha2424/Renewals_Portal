@@ -43,6 +43,7 @@ import {
 } from '@/api/client'
 import { formatCurrency, formatNumber, formatDate } from '@/utils/format'
 import { showToast } from '@/components/ui/Toast'
+import PrioritizedUploadCard from '@/components/uploads/PrioritizedUploadCard'
 import { useAppStore } from '@/store/appStore'
 import SectionNav from '@/components/common/SectionNav'
 
@@ -455,6 +456,7 @@ export default function DataUploads() {
     if (coverageData) {
       list.push({ id: 'uploads-coverage', title: 'Working-Day Coverage' })
     }
+    list.push({ id: 'uploads-prioritized', title: 'Prioritized File' })
     return list
   }, [previewData, uploadHistory, coverageData])
 
@@ -1546,6 +1548,14 @@ export default function DataUploads() {
           </div>
         </section>
       )}
+
+      {/* ─────────────────────────────────────────────────────────────────────────
+          PRIORITIZED FILE UPLOAD & HISTORY CARD
+      ───────────────────────────────────────────────────────────────────────── */}
+      <PrioritizedUploadCard
+        defaultSnapshotDate={dataAsOf}
+        isAdmin={isAdmin}
+      />
 
       {/* Database Connection Footer Line */}
       <div className="pt-2 pb-6 flex items-center justify-center">

@@ -5,6 +5,11 @@ from backend.models.daily_summary import DailySummary
 from backend.models.setting import SystemSetting
 from backend.models.custom_column import CustomColumn, DealAnnotation, AnnotationAudit, DealComment
 from backend.models.customer_contact import CustomerContact, CustomerContactUpload
+from backend.models.prioritized import (
+    PrioritizedDealMembership,
+    PrioritizedSummaryRow,
+    PrioritizedUpload,
+)
 from backend.models.user import (
     User,
     UserAlias,
@@ -42,4 +47,7 @@ __all__ = [
     "OwnerSyncAlert",
     "CustomerContact",
     "CustomerContactUpload",
+    "PrioritizedUpload",
+    "PrioritizedSummaryRow",
+    "PrioritizedDealMembership",
 ]
